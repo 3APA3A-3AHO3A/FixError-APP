@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:fixerror/src/subscription.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _sub = '''
@@ -50,7 +52,29 @@ void main() {
     expect(info.announce, 'привет');
   });
 
-  test('User-Agent называет mihomo', () {
-    expect(userAgent('Android'), contains('mihomo/'));
+  test('User-Agent начинается с mihomo/', () {
+    expect(userAgent('Android'), startsWith('mihomo/'));
+    expect(userAgent('Android'), contains('FixError/'));
+  });
+
+  test('адрес /mihomo', () {
+    expect(mihomoPathUrl(Uri.parse('https://sub.example/abc'))!.toString(),
+        'https://sub.example/abc/mihomo');
+    expect(mihomoPathUrl(Uri.parse('https://sub.example/abc/mihomo')), isNull);
+  });
+
+  test('запасной адрес /mihomo, если панель отдала base64', () async {
+    final seen = <String>[];
+    final client = MockClient((req) async {
+      seen.add('${req.url.path} ${req.headers['User-Agent']}');
+      return req.url.path.endsWith('/mihomo')
+          ? http.Response.bytes(utf8.encode(_sub), 200)
+          : http.Response('dmxlc3M6Ly8=', 200);
+    });
+    final sub = await fetchSubscription(Uri.parse('https://sub.example/abc'),
+        hwid: 'h', os: 'Android', client: client);
+    expect(looksLikeMihomo(sub.body), isTrue);
+    expect(seen.length, 2);
+    expect(seen.first, startsWith('/abc mihomo/'));
   });
 }

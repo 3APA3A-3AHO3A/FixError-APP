@@ -7,8 +7,10 @@ import 'package:yaml/yaml.dart';
 const coreVersion = '1.19.34';
 const appVersion = '0.1.0';
 
-/// User-Agent подписки. По слову mihomo правило ответа панели выдаёт шаблон mihomo.
-String userAgent(String os) => 'FixError/$appVersion ($os) mihomo/$coreVersion';
+/// User-Agent подписки. Начинается с `mihomo/`: стандартные правила ответа
+/// панелей (Remnawave и др.) ищут имя ядра в начале строки и отдают шаблон
+/// mihomo. Имя приложения идёт следом, чтобы провайдер мог узнать клиент.
+String userAgent(String os) => 'mihomo/$coreVersion FixError/$appVersion ($os)';
 
 /// Сведения о подписке из заголовков ответа (Remnawave и другие панели).
 class SubscriptionInfo {
@@ -78,7 +80,46 @@ class Subscription {
   final SubscriptionInfo info;
 }
 
+/// Загружает подписку. Если панель отдала не mihomo (например, base64 со
+/// ссылками), пробует адрес с `/mihomo` на конце: так Remnawave отдаёт
+/// шаблон mihomo независимо от правил ответа, если это не отключено.
 Future<Subscription> fetchSubscription(
+  Uri url, {
+  required String hwid,
+  required String os,
+  http.Client? client,
+}) async {
+  final first = await _fetch(url, hwid: hwid, os: os, client: client);
+  if (looksLikeMihomo(first.body)) return first;
+  final alt = mihomoPathUrl(url);
+  if (alt == null) return first;
+  try {
+    final second = await _fetch(alt, hwid: hwid, os: os, client: client);
+    if (looksLikeMihomo(second.body)) return second;
+  } on SubscriptionException {
+    // остаётся первый ответ
+  }
+  return first;
+}
+
+/// Адрес подписки с `/mihomo` на конце, или null, если он уже такой.
+Uri? mihomoPathUrl(Uri url) {
+  final segs = url.pathSegments.where((s) => s.isNotEmpty).toList();
+  if (segs.isEmpty || segs.last == 'mihomo') return null;
+  return url.replace(pathSegments: [...segs, 'mihomo']);
+}
+
+/// Похоже ли тело ответа на конфиг mihomo с серверами.
+bool looksLikeMihomo(String body) {
+  try {
+    final doc = loadYaml(body);
+    return doc is YamlMap && (doc['proxies'] is YamlList || doc['proxy-providers'] is YamlMap);
+  } on YamlException {
+    return false;
+  }
+}
+
+Future<Subscription> _fetch(
   Uri url, {
   required String hwid,
   required String os,
