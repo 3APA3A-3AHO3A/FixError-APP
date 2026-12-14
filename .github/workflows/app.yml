@@ -62,3 +62,27 @@ jobs:
           name: fixerror-android
           path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 14
+
+  # Тестовая сборка из main: всегда лежит в пред-релизе android-test, чтобы
+  # её можно было скачать прямо на телефон. Подписана отладочным ключом.
+  android-test-release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [check, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fixerror-android
+      - name: Пред-релиз android-test
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mv app-release.apk FixError-test.apk
+          gh release delete android-test --yes --cleanup-tag 2>/dev/null || true
+          gh release create android-test FixError-test.apk --prerelease --target "$GITHUB_SHA" \
+            --title "Тестовая сборка Android" \
+            --notes "Прототип из main, коммит ${GITHUB_SHA::7}. Подписан отладочным ключом, только для проверки."
