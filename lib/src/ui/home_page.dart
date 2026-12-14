@@ -472,7 +472,7 @@ class _ServerCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final g = app.mainGroup;
-    var title = app.running ? 'Загружаем серверы…' : 'Выберите после подключения';
+    var title = app.running ? 'Загружаем серверы…' : 'Нет сохранённых серверов';
     var sub = '';
     var flagFrom = '';
     int? ms;
@@ -483,7 +483,7 @@ class _ServerCard extends StatelessWidget {
       title = choice;
       sub = leaf == choice ? '' : leaf;
       flagFrom = hasFlag(leaf) ? leaf : choice;
-      ms = delayOf(app.proxies, g.name);
+      ms = app.delay(g.name);
     }
     return Section(
       icon: Icons.public_rounded,
@@ -518,7 +518,7 @@ class _ServerCard extends StatelessWidget {
               ],
             ),
           ),
-          if (g != null) Ping(ms: ms),
+          if (g != null) Ping(ms: ms, testing: app.isPinging(g.name), onTap: () => app.ping(g.name)),
         ],
       ),
     );
@@ -612,13 +612,13 @@ class _ServersTabState extends State<ServersTab> {
               icon: Icons.bolt_rounded,
               tooltip: 'Проверить пинг',
               size: 44,
-              onTap: widget.app.running
-                  ? () {
-                      for (final k in _keys.values) {
-                        k.currentState?.test();
+              onTap: groups.isEmpty
+                  ? null
+                  : () {
+                      for (final g in groups) {
+                        widget.app.pingGroup(g.name);
                       }
-                    }
-                  : null,
+                    },
             ),
             const SizedBox(width: 8),
             RoundIcon(
@@ -636,12 +636,34 @@ class _ServersTabState extends State<ServersTab> {
             ),
           ],
         ),
+        if (groups.isNotEmpty && !widget.app.running)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Row(
+              children: [
+                const Icon(Icons.info_outline_rounded, size: 16, color: Fx.muted),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    widget.app.can('servers')
+                        ? 'VPN выключен. Выбор сохранится и применится при подключении.'
+                        : 'VPN выключен. Пинг без VPN — время соединения с сервером.',
+                    style: const TextStyle(color: Fx.muted, fontSize: 12.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+          ),
         if (groups.isEmpty) ...[
           const SizedBox(height: 90),
           const Icon(Icons.public_rounded, size: 56, color: Fx.line),
           const SizedBox(height: 12),
           Text(
-            widget.app.running ? 'Загружаем серверы…' : 'Подключитесь, чтобы выбрать сервер',
+            widget.app.running
+                ? 'Загружаем серверы…'
+                : widget.app.hasSubscription
+                ? 'Обновите подписку, чтобы увидеть серверы'
+                : 'Добавьте подписку, чтобы увидеть серверы',
             textAlign: TextAlign.center,
             style: const TextStyle(color: Fx.muted),
           ),
@@ -711,6 +733,11 @@ class SettingsTab extends StatelessWidget {
         'Подключаться при запуске',
         locked: !app.can('auto-connect'),
         trailing: Switch(value: app.autoConnect, onChanged: app.can('auto-connect') ? app.setAutoConnect : null),
+      ),
+      _Item(
+        Icons.notifications_none_rounded,
+        'Уведомления провайдера',
+        trailing: Switch(value: app.notify, onChanged: app.setNotify),
       ),
       if (app.shows('update'))
         _Item(

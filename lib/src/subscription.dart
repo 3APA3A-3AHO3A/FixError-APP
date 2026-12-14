@@ -163,19 +163,22 @@ bool looksLikeMihomo(String body) {
   }
 }
 
+/// Заголовки запроса подписки: так же их шлёт и фоновая проверка.
+Map<String, String> requestHeaders({required String hwid, required String os}) => {
+  'User-Agent': userAgent(os),
+  'Accept': '*/*',
+  'x-hwid': hwid,
+  'x-device-os': os,
+  'x-app-version': appVersion,
+};
+
 Future<Subscription> _fetch(Uri url, {required String hwid, required String os, http.Client? client}) async {
   final c = client ?? http.Client();
   try {
     final r = await c
         .get(
           url,
-          headers: {
-            'User-Agent': userAgent(os),
-            'Accept': '*/*',
-            'x-hwid': hwid,
-            'x-device-os': os,
-            'x-app-version': appVersion,
-          },
+          headers: requestHeaders(hwid: hwid, os: os),
         )
         .timeout(const Duration(seconds: 20));
     if (r.statusCode != 200) {
