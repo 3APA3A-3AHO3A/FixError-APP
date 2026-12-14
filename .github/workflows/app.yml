@@ -89,7 +89,7 @@ jobs:
   # её можно было скачать прямо на телефон. Файлы заменяются на месте, а не
   # через удаление релиза, чтобы ссылка не пропадала во время обновления.
   android-test-release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: [check, android]
     runs-on: ubuntu-latest
     permissions:
