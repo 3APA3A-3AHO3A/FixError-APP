@@ -1,0 +1,171 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:yaml/yaml.dart';
+
+/// Версия ядра, которую приложение называет провайдеру в User-Agent.
+const coreVersion = '1.19.34';
+const appVersion = '0.1.0';
+
+/// User-Agent подписки. По слову mihomo правило ответа панели выдаёт шаблон mihomo.
+String userAgent(String os) => 'FixError/$appVersion ($os) mihomo/$coreVersion';
+
+/// Сведения о подписке из заголовков ответа (Remnawave и другие панели).
+class SubscriptionInfo {
+  SubscriptionInfo({
+    this.title,
+    this.upload = 0,
+    this.download = 0,
+    this.total = 0,
+    this.expire,
+    this.supportUrl,
+    this.announce,
+  });
+
+  final String? title;
+  final int upload;
+  final int download;
+  final int total;
+  final DateTime? expire;
+  final String? supportUrl;
+  final String? announce;
+
+  int get used => upload + download;
+
+  factory SubscriptionInfo.fromHeaders(Map<String, String> headers) {
+    String? h(String name) {
+      final v = headers[name];
+      return v == null || v.isEmpty ? null : decodeHeaderValue(v);
+    }
+
+    final usage = <String, int>{};
+    for (final part in (headers['subscription-userinfo'] ?? '').split(';')) {
+      final kv = part.split('=');
+      if (kv.length == 2) {
+        final n = int.tryParse(kv[1].trim());
+        if (n != null) usage[kv[0].trim()] = n;
+      }
+    }
+    final exp = usage['expire'];
+    return SubscriptionInfo(
+      title: h('profile-title')?.split('\n').first,
+      upload: usage['upload'] ?? 0,
+      download: usage['download'] ?? 0,
+      total: usage['total'] ?? 0,
+      expire: exp == null || exp == 0
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(exp * 1000, isUtc: true),
+      supportUrl: h('support-url'),
+      announce: h('announce'),
+    );
+  }
+}
+
+/// Значение заголовка: `base64:...` раскодируется (так передают кириллицу).
+String decodeHeaderValue(String value) {
+  const prefix = 'base64:';
+  if (!value.startsWith(prefix)) return value;
+  try {
+    return utf8.decode(base64.decode(base64.normalize(value.substring(prefix.length))));
+  } on FormatException {
+    return value;
+  }
+}
+
+class Subscription {
+  Subscription(this.body, this.info);
+  final String body;
+  final SubscriptionInfo info;
+}
+
+Future<Subscription> fetchSubscription(
+  Uri url, {
+  required String hwid,
+  required String os,
+  http.Client? client,
+}) async {
+  final c = client ?? http.Client();
+  try {
+    final r = await c
+        .get(url, headers: {
+          'User-Agent': userAgent(os),
+          'Accept': '*/*',
+          'x-hwid': hwid,
+          'x-device-os': os,
+          'x-app-version': appVersion,
+        })
+        .timeout(const Duration(seconds: 20));
+    if (r.statusCode != 200) {
+      throw SubscriptionException('провайдер ответил ${r.statusCode}');
+    }
+    return Subscription(utf8.decode(r.bodyBytes), SubscriptionInfo.fromHeaders(r.headers));
+  } finally {
+    if (client == null) c.close();
+  }
+}
+
+class SubscriptionException implements Exception {
+  SubscriptionException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// Собирает конфиг ядра из ответа провайдера: всё от провайдера оставляем,
+/// поверх ставим то, что задаёт приложение (TUN через дескриптор, управление
+/// только с 127.0.0.1, без открытых портов). Результат — JSON, он же
+/// корректный YAML, поэтому ядро читает его как обычный config.yaml.
+String buildCoreConfig(
+  String body, {
+  required int controllerPort,
+  required String secret,
+}) {
+  final Object? doc;
+  try {
+    doc = loadYaml(body);
+  } on YamlException {
+    throw SubscriptionException('подписка не в формате mihomo (YAML)');
+  }
+  if (doc is! YamlMap || doc['proxies'] is! YamlList && doc['proxy-providers'] is! YamlMap) {
+    throw SubscriptionException(
+        'в подписке нет серверов в формате mihomo: нужно правило ответа панели для mihomo');
+  }
+  final cfg = Map<String, Object?>.from(_plain(doc) as Map);
+
+  for (final k in ['port', 'socks-port', 'redir-port', 'tproxy-port', 'mixed-port', 'external-ui',
+    'external-ui-url', 'external-controller-tls', 'external-controller-unix']) {
+    cfg.remove(k);
+  }
+  cfg['allow-lan'] = false;
+  cfg['bind-address'] = '127.0.0.1';
+  cfg['external-controller'] = '127.0.0.1:$controllerPort';
+  cfg['secret'] = secret;
+  cfg['find-process-mode'] = 'off';
+  cfg['profile'] = {'store-selected': true, 'store-fake-ip': true};
+
+  cfg['tun'] = {
+    'enable': true,
+    'stack': 'gvisor',
+    'file-descriptor': 3,
+    'mtu': 9000,
+    'auto-route': false,
+    'auto-detect-interface': false,
+    'dns-hijack': ['any:53'],
+  };
+
+  final dns = cfg['dns'] is Map ? Map<String, Object?>.from(cfg['dns'] as Map) : <String, Object?>{};
+  dns['enable'] = true;
+  dns.remove('listen');
+  dns.putIfAbsent('enhanced-mode', () => 'fake-ip');
+  dns.putIfAbsent('fake-ip-range', () => '198.18.0.1/16');
+  dns.putIfAbsent('nameserver', () => ['https://1.1.1.1/dns-query', 'https://8.8.8.8/dns-query']);
+  cfg['dns'] = dns;
+
+  return const JsonEncoder.withIndent('  ').convert(cfg);
+}
+
+Object? _plain(Object? v) {
+  if (v is YamlMap) return {for (final e in v.entries) e.key.toString(): _plain(e.value)};
+  if (v is YamlList) return [for (final e in v) _plain(e)];
+  return v;
+}
