@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:fixerror/src/news.dart';
 import 'package:fixerror/src/policy.dart';
 import 'package:fixerror/src/subscription.dart';
 import 'package:fixerror/src/ui/controller.dart';
@@ -127,5 +128,58 @@ void main() {
     final back = ProviderPolicy.fromJson(p.toJson());
     expect(back.lock, p.lock);
     expect(back.brandColor, p.brandColor);
+  });
+
+  test('настройки ядра из приложения', () {
+    final cfg = jsonDecode(
+      buildCoreConfig(
+        _sub,
+        controllerPort: 1,
+        secret: 's',
+        options: const CoreOptions(
+          mode: 'global',
+          stack: 'system',
+          dns: ['https://9.9.9.9/dns-query'],
+          localProxyPort: 17891,
+          localProxyAuth: 'fx:secret',
+        ),
+      ),
+    ) as Map;
+    expect(cfg['mode'], 'global');
+    expect((cfg['tun'] as Map)['stack'], 'system');
+    expect((cfg['dns'] as Map)['nameserver'], ['https://9.9.9.9/dns-query']);
+    final l = (cfg['listeners'] as List).cast<Map>().single;
+    expect(l['listen'], '127.0.0.1');
+    expect(l['port'], 17891);
+    expect(cfg['skip-auth-prefixes'], isEmpty, reason: 'локальный прокси только с паролем');
+  });
+
+  test('кнопки, пополнение и объявления провайдера', () {
+    final news = jsonEncode([
+      {'title': 'Работы', 'text': 'Ночью', 'date': 1765700000, 'level': 'warning'},
+      {'text': 'Без заголовка', 'url': 'http://insecure.example'},
+    ]);
+    final p = SubscriptionInfo.fromHeaders({
+      'fixerror-buttons': jsonEncode([
+        {'text': 'Канал', 'url': 'tg://resolve?domain=x', 'icon': 'radio'},
+        {'text': 'Плохая', 'url': 'javascript:alert(1)'},
+      ]),
+      'fixerror-topup-days': '3',
+      'fixerror-topup-url': 'https://example.org/pay',
+      'fixerror-news': 'base64:${base64.encode(utf8.encode(news))}',
+      'fixerror-lock': 'mode, dns',
+    }).policy;
+    expect(p.buttons.map((b) => b.text), ['Канал']);
+    expect(p.topupDays, 3);
+    expect(p.topupUrl, 'https://example.org/pay');
+    expect(p.lock, {'mode', 'dns'});
+    expect(p.news.length, 2);
+    expect(p.news.first.level, 'warning');
+    expect(p.news.first.date?.year, 2025);
+    expect(p.news.last.title, 'Без заголовка');
+    expect(p.news.last.url, isNull, reason: 'только https и tg');
+    final back = ProviderPolicy.fromJson(jsonDecode(jsonEncode(p.toJson())) as Map);
+    expect(back.news.first.id, p.news.first.id);
+    expect(NewsItem.parseList(jsonEncode(List.filled(30, {'title': 'x'}))).length, 20);
   });
 }

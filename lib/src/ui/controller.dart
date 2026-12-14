@@ -4,13 +4,22 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../conn_tracker.dart';
 import '../core.dart';
+import '../news.dart';
 import '../offline.dart';
 import '../policy.dart';
 import '../subscription.dart';
 
 /// Порт управления ядром на 127.0.0.1.
 const controllerPort = 19090;
+
+/// Служебный прокси приложения (только 127.0.0.1, с паролем): через него
+/// узнаём внешний IP так же, как его видят сайты.
+const appProxyPort = 17891;
+
+/// Сколько секунд скорости держим для графиков.
+const speedHistory = 60;
 
 /// Состояние приложения: подписка, VPN, группы ядра, скорость.
 class AppController extends ChangeNotifier {
@@ -31,6 +40,17 @@ class AppController extends ChangeNotifier {
   ({int up, int down}) speed = (up: 0, down: 0);
   int sessionUp = 0;
   int sessionDown = 0;
+
+  /// Скорость за последнюю минуту для графиков, байт/с.
+  final List<int> upHistory = [];
+  final List<int> downHistory = [];
+
+  /// Внешний адрес через VPN (если включено в «Общих»).
+  ({String ip, String? country, String? city, String? code})? exitIp;
+  bool exitIpLoading = false;
+
+  /// Объявления: из заголовка и ленты провайдера.
+  List<NewsItem> _feed = const [];
   String? error;
 
   final _errors = StreamController<String>.broadcast();
@@ -44,6 +64,9 @@ class AppController extends ChangeNotifier {
 
   bool refreshing = false;
 
+  /// Соединения и запросы доменов для «Инструментов».
+  late final conns = ConnTracker(() => running ? api : null);
+
   StreamSubscription<({int up, int down})>? _trafficSub;
   Timer? _timer;
   int _tick = 0;
@@ -52,7 +75,8 @@ class AppController extends ChangeNotifier {
   bool get running => state == 'running';
   bool get hasSubscription => (local?.subscriptionUrl ?? '').isNotEmpty;
   String get subscriptionUrl => local?.subscriptionUrl ?? '';
-  CoreApi? get api => local == null ? null : CoreApi(controllerPort, local!.secret, testUrl: policy.pingUrl);
+  CoreApi? get api =>
+      local == null ? null : CoreApi(controllerPort, local!.secret, testUrl: testUrl, timeoutMs: testTimeout * 1000);
 
   // ───────── Настройки провайдера и пользователя ─────────
 
@@ -151,6 +175,324 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ───────── Оформление ─────────
+
+  T? _pref<T>(String k) => local?.prefs[k] as T?;
+
+  void _setPref(String k, Object? v) {
+    if (local == null) return;
+    local!.prefs = {...local!.prefs, k: v};
+    notifyListeners();
+  }
+
+  /// system, light, dark.
+  String get themeMode => _pref<String>('theme') ?? 'dark';
+  void setThemeMode(String v) => _setPref('theme', v);
+
+  /// Чисто чёрный фон в тёмной теме.
+  bool get oled => _pref<bool>('oled') ?? false;
+  void setOled(bool v) => _setPref('oled', v);
+
+  /// Свой акцент пользователя (ARGB), null — по умолчанию.
+  int? get accent => (_pref<num>('accent'))?.toInt();
+  void setAccent(int? v) => _setPref('accent', v);
+
+  /// Использовать цвет провайдера, если он задан.
+  bool get providerColor => _pref<bool>('providerColor') ?? true;
+  void setProviderColor(bool v) => _setPref('providerColor', v);
+
+  bool get animations => _pref<bool>('animations') ?? true;
+  void setAnimations(bool v) => _setPref('animations', v);
+
+  // ───────── Ядро («Общие», «Ресурсы») ─────────
+
+  /// rule, global, direct.
+  String get mode => can('mode') ? (_pref<String>('mode') ?? 'rule') : 'rule';
+  Future<void> setMode(String v) async {
+    if (!can('mode')) return;
+    _setPref('mode', v);
+    if (running) {
+      try {
+        await api?.patchConfigs({'mode': v});
+      } on Exception {
+        // применится при следующем подключении
+      }
+    }
+    await _rebuildConfig(reload: false);
+  }
+
+  bool get sniffer => _pref<bool>('sniffer') ?? true;
+  Future<void> setSniffer(bool v) => _setCore('sniffer', v);
+
+  /// gvisor, system, mixed.
+  String get stack => _pref<String>('stack') ?? 'gvisor';
+  Future<void> setStack(String v) => _setCore('stack', v);
+
+  bool get ipv6 => _pref<bool>('ipv6') ?? false;
+  Future<void> setIpv6(bool v) => _setCore('ipv6', v);
+
+  /// provider или имя из dnsPresets.
+  String get dns => can('dns') ? (_pref<String>('dns') ?? 'provider') : 'provider';
+  Future<void> setDns(String v) => can('dns') ? _setCore('dns', v) : Future.value();
+
+  bool get lan => can('lan') && (_pref<bool>('lan') ?? false);
+  Future<void> setLan(bool v) => can('lan') ? _setCore('lan', v) : Future.value();
+
+  /// Адрес проверки пинга: свой, иначе провайдера, иначе стандартный.
+  String get testUrl {
+    final own = can('ping-url') ? _pref<String>('testUrl') : null;
+    return own ?? policy.pingUrl ?? 'https://www.gstatic.com/generate_204';
+  }
+
+  void setTestUrl(String? v) {
+    if (!can('ping-url')) return;
+    final u = v == null ? null : Uri.tryParse(v.trim());
+    _setPref('testUrl', u != null && (u.isScheme('https') || u.isScheme('http')) && u.host.isNotEmpty ? '$u' : null);
+  }
+
+  /// Тайм-аут проверки, секунды.
+  int get testTimeout => (_pref<num>('testTimeout') ?? 5).toInt();
+  void setTestTimeout(int v) => _setPref('testTimeout', v);
+
+  /// Показывать внешний IP (запрос к стороннему сервису через VPN).
+  bool get showExitIp => _pref<bool>('exitIp') ?? false;
+  void setShowExitIp(bool v) {
+    _setPref('exitIp', v);
+    exitIp = null;
+    if (v && running) unawaited(checkExitIp());
+  }
+
+  bool get geoAuto => _pref<bool>('geoAuto') ?? true;
+  Future<void> setGeoAuto(bool v) => _setCore('geoAuto', v);
+
+  int get geoHours => (_pref<num>('geoHours') ?? 24).toInt();
+  Future<void> setGeoHours(int v) => _setCore('geoHours', v);
+
+  /// Вернуть настройки ядра к тому, что задал провайдер.
+  Future<void> resetCore() async {
+    final l = local;
+    if (l == null) return;
+    const keys = ['mode', 'sniffer', 'stack', 'ipv6', 'dns', 'lan', 'testUrl', 'testTimeout', 'geoAuto', 'geoHours'];
+    l.prefs = {...l.prefs}..removeWhere((k, _) => keys.contains(k));
+    notifyListeners();
+    if (running) unawaited(api?.patchConfigs({'mode': 'rule'}).catchError((_) => false));
+    await _rebuildConfig();
+  }
+
+  /// Сбросить все настройки приложения (подписки остаются).
+  Future<void> resetAll() async {
+    final l = local;
+    if (l == null) return;
+    l.prefs = {};
+    l.userSplit = null;
+    _applySplit();
+    notifyListeners();
+    await _rebuildConfig();
+  }
+
+  Future<void> _setCore(String k, Object? v) async {
+    _setPref(k, v);
+    await _rebuildConfig();
+  }
+
+  String get _proxyAuth => 'fx:${(local?.secret ?? '').padRight(16, '0').substring(0, 16)}';
+
+  CoreOptions get coreOptions => CoreOptions(
+    mode: mode,
+    ipv6: ipv6,
+    stack: stack,
+    sniffer: sniffer,
+    dns: dnsPresets[dns],
+    lan: lan,
+    localProxyPort: appProxyPort,
+    localProxyAuth: _proxyAuth,
+    geoAutoUpdate: geoAuto,
+    geoUpdateHours: geoHours,
+  );
+
+  String _build(String body) =>
+      buildCoreConfig(body, controllerPort: controllerPort, secret: local!.secret, options: coreOptions);
+
+  /// Пересобрать конфиг ядра из сохранённой подписки (после смены настроек).
+  Future<void> _rebuildConfig({bool reload = true}) async {
+    final l = local;
+    final id = l?.activeId;
+    if (l == null || id == null) return;
+    final cached = File(l.profileConfig(id));
+    if (!cached.existsSync()) return;
+    try {
+      final path = '${l.home}/config.yaml';
+      File(path).writeAsStringSync(_build(cached.readAsStringSync()));
+      if (running && reload) {
+        await api?.reload(path);
+        await loadProxies();
+      }
+    } on Exception catch (e) {
+      _fail('Не удалось применить настройки: $e');
+    }
+  }
+
+  /// geo-файлы ядра в рабочей папке: имя → (размер, дата).
+  List<({String name, String file, int size, DateTime? at})> get geoFiles {
+    final home = local?.home;
+    const files = [
+      ('GeoSite', 'GeoSite.dat'),
+      ('GeoIP', 'geoip.metadb'),
+      ('ASN', 'ASN.mmdb'),
+      ('MMDB', 'Country.mmdb'),
+    ];
+    return [
+      for (final (name, file) in files)
+        () {
+          final f = File('$home/$file');
+          final ok = home != null && f.existsSync();
+          return (name: name, file: file, size: ok ? f.lengthSync() : 0, at: ok ? f.lastModifiedSync() : null);
+        }(),
+    ];
+  }
+
+  bool geoUpdating = false;
+
+  /// Скачать geo-файлы заново (нужен запущенный VPN: ядро качает само).
+  Future<void> updateGeo() async {
+    if (!running || geoUpdating) {
+      if (!running) _fail('Обновить geo-файлы можно при включённом VPN');
+      return;
+    }
+    geoUpdating = true;
+    notifyListeners();
+    try {
+      if (!(await api?.updateGeo() ?? false)) _fail('Не удалось обновить geo-файлы');
+    } on Exception catch (e) {
+      _fail('Не удалось обновить geo-файлы: $e');
+    } finally {
+      geoUpdating = false;
+      notifyListeners();
+    }
+  }
+
+  // ───────── Внешний IP ─────────
+
+  /// Узнать внешний адрес через служебный прокси ядра: сначала ipwho.is
+  /// (страна и город), если не ответил — api.ipify.org (только адрес).
+  Future<void> checkExitIp() async {
+    if (!running || !showExitIp || exitIpLoading) return;
+    exitIpLoading = true;
+    notifyListeners();
+    final c = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 6)
+      ..findProxy = ((_) => 'PROXY 127.0.0.1:$appProxyPort');
+    final auth = _proxyAuth.split(':');
+    c.addProxyCredentials('127.0.0.1', appProxyPort, '', HttpClientBasicCredentials(auth[0], auth[1]));
+    Future<Map?> get(String url) async {
+      try {
+        final req = await c.getUrl(Uri.parse(url));
+        final res = await req.close().timeout(const Duration(seconds: 8));
+        if (res.statusCode != 200) return null;
+        final body = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 8));
+        final v = jsonDecode(body);
+        return v is Map ? v : null;
+      } on Object {
+        return null;
+      }
+    }
+
+    try {
+      final who = await get('https://ipwho.is/?fields=ip,success,country,country_code,city');
+      if (who != null && who['success'] != false && who['ip'] is String) {
+        exitIp = (
+          ip: who['ip'] as String,
+          country: who['country'] as String?,
+          city: who['city'] as String?,
+          code: (who['country_code'] as String?)?.toLowerCase(),
+        );
+      } else {
+        final ipify = await get('https://api.ipify.org?format=json');
+        exitIp = ipify?['ip'] is String ? (ip: ipify!['ip'] as String, country: null, city: null, code: null) : null;
+      }
+    } finally {
+      c.close(force: true);
+      exitIpLoading = false;
+      notifyListeners();
+    }
+  }
+
+  // ───────── Объявления ─────────
+
+  /// Объявления, которые человек не закрыл: сначала новые.
+  List<NewsItem> get news {
+    final id = local?.activeId;
+    final seen = <String>{};
+    final all = [
+      for (final n in [...policy.news, ..._feed])
+        if (seen.add(n.id)) n,
+    ];
+    if (id == null) return all;
+    final gone = NewsState(local!.home).dismissed(id);
+    final list = all.where((n) => !gone.contains(n.id)).toList();
+    list.sort((a, b) => (b.date ?? DateTime(2000)).compareTo(a.date ?? DateTime(2000)));
+    return list;
+  }
+
+  Set<String> get _readNews {
+    final id = local?.activeId;
+    return id == null ? const {} : NewsState(local!.home).read(id);
+  }
+
+  bool isUnread(NewsItem n) => !_readNews.contains(n.id);
+  int get unreadNews => news.where(isUnread).length;
+
+  void markNewsRead([Iterable<NewsItem>? items]) {
+    final id = local?.activeId;
+    if (id == null) return;
+    NewsState(local!.home).markRead(id, [for (final n in items ?? news) n.id]);
+    notifyListeners();
+  }
+
+  void dismissNews(NewsItem n) {
+    final id = local?.activeId;
+    if (id == null) return;
+    NewsState(local!.home).dismiss(id, n.id);
+    notifyListeners();
+  }
+
+  void _loadFeed() {
+    final l = local;
+    final id = l?.activeId;
+    _feed = l == null || id == null ? const [] : NewsState(l.home).loadFeed(id);
+  }
+
+  Future<void> _fetchFeed(StoredProfile p, SubscriptionInfo i) async {
+    final l = local;
+    final url = i.policy.newsUrl;
+    if (l == null) return;
+    if (url == null) {
+      NewsState(l.home).saveFeed(p.id, const []);
+    } else {
+      final items = await fetchNews(url, requestHeaders(hwid: l.hwid, os: 'Android'));
+      NewsState(l.home).saveFeed(p.id, items);
+    }
+    if (p.id == l.activeId) _loadFeed();
+  }
+
+  // ───────── Подписка: срок и кнопки ─────────
+
+  /// Сколько дней осталось (null — бессрочно).
+  int? get daysLeft {
+    final exp = info?.expire;
+    return exp == null ? null : (exp.difference(DateTime.now().toUtc()).inHours / 24).ceil();
+  }
+
+  /// Временная кнопка «Пополнить баланс»: за fixerror-topup-days до конца.
+  ({String text, String url})? get topup {
+    final p = policy;
+    final days = p.topupDays;
+    final left = daysLeft;
+    final url = p.topupUrl ?? p.renewUrl;
+    if (days == null || left == null || url == null || left > days) return null;
+    return (text: p.topupText ?? 'Пополнить баланс', url: url);
+  }
+
   /// off, connecting, on
   String get power {
     if (running) return 'on';
@@ -165,6 +507,7 @@ class AppController extends ChangeNotifier {
     final saved = local!.subscriptionInfo; // заодно переносит старую подписку в профили
     if (saved != null) info = SubscriptionInfo.fromJson(saved);
     _loadOffline();
+    _loadFeed();
     _writeNotifyTarget();
     notifyListeners();
     CoreChannel.onLink(_onLink);
@@ -193,7 +536,7 @@ class AppController extends ChangeNotifier {
       if (!wasRunning) {
         proxies = const {};
         pings.clear();
-        unawaited(_applySelections());
+        unawaited(_applySelections().then((_) => checkExitIp()));
       } else if (proxies.isEmpty || _tick++ % 10 == 0) {
         loadProxies();
       }
@@ -204,6 +547,9 @@ class AppController extends ChangeNotifier {
       pings.clear();
       _loadOffline();
       speed = (up: 0, down: 0);
+      upHistory.clear();
+      downHistory.clear();
+      exitIp = null;
     }
     if (s.state.startsWith('error')) _fail(s.state.substring(6).trim());
     if (_tick % 60 == 0) _autoUpdate();
@@ -295,10 +641,11 @@ class AppController extends ChangeNotifier {
     final l = local!;
     final sub = await fetchSubscription(Uri.parse(p.url), hwid: l.hwid, os: 'Android');
     // Проверяем, что конфиг собирается, до того как сохранить.
-    final config = buildCoreConfig(sub.body, controllerPort: controllerPort, secret: l.secret);
+    final config = _build(sub.body);
     File(l.profileConfig(p.id)).writeAsStringSync(sub.body);
     l.setProfileInfo(p.id, sub.info.toJson());
     if (!running && p.id == l.activeId) _loadOffline();
+    unawaited(_fetchFeed(p, sub.info).then((_) => notifyListeners()));
     if (!apply) return;
     final path = '${l.home}/config.yaml';
     File(path).writeAsStringSync(config);
@@ -360,15 +707,14 @@ class AppController extends ChangeNotifier {
     final p = l.active!;
     info = p.info == null ? null : SubscriptionInfo.fromJson(p.info!);
     _loadOffline();
+    _loadFeed();
     _writeNotifyTarget();
     notifyListeners();
     final cached = File(l.profileConfig(id));
     if (cached.existsSync() && running) {
       try {
         final path = '${l.home}/config.yaml';
-        File(path).writeAsStringSync(
-          buildCoreConfig(cached.readAsStringSync(), controllerPort: controllerPort, secret: l.secret),
-        );
+        File(path).writeAsStringSync(_build(cached.readAsStringSync()));
         _applySplit();
         await api?.reload(path);
         await loadProxies();
@@ -419,6 +765,7 @@ class AppController extends ChangeNotifier {
       final p = l.active;
       info = p?.info == null ? null : SubscriptionInfo.fromJson(p!.info!);
       _loadOffline();
+      _loadFeed();
     }
     notifyListeners();
   }
@@ -447,6 +794,10 @@ class AppController extends ChangeNotifier {
         speed = v;
         sessionUp += v.up;
         sessionDown += v.down;
+        upHistory.add(v.up);
+        downHistory.add(v.down);
+        if (upHistory.length > speedHistory) upHistory.removeAt(0);
+        if (downHistory.length > speedHistory) downHistory.removeAt(0);
         notifyListeners();
       },
       onError: (_) => _trafficSub = null,
@@ -526,6 +877,10 @@ class AppController extends ChangeNotifier {
     if (running) {
       await api?.select(group, name);
       await loadProxies();
+      if (showExitIp) {
+        exitIp = null;
+        unawaited(checkExitIp());
+      }
     } else {
       _loadOffline();
       notifyListeners();
