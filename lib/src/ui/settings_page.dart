@@ -201,7 +201,7 @@ class SettingsTab extends StatelessWidget {
     );
   }
 
-  static const docsUrl = 'https://fixerror-2.gitbook.io/fixerror-docs/';
+  static const docsUrl = 'https://fixerror-app.gitbook.io/docs';
 
   void _about(BuildContext context) {
     showModalBottomSheet<void>(
