@@ -3,22 +3,22 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/3APA3A-3AHO3A/FixError-APP/releases/tag/android-test"><img alt="release" src="https://img.shields.io/github/v/release/3APA3A-3AHO3A/FixError-APP?include_prereleases&label=release&color=1f6feb"></a>
+  <a href="https://github.com/3APA3A-3AHO3A/FixError-releases/releases/tag/android-test"><img alt="release" src="https://img.shields.io/github/v/release/3APA3A-3AHO3A/FixError-releases?include_prereleases&label=release&color=1f6feb"></a>
   <a href="https://github.com/3APA3A-3AHO3A/FixError-APP/actions/workflows/app.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/3APA3A-3AHO3A/FixError-APP/app.yml?branch=main&label=CI"></a>
   <img alt="platforms" src="https://img.shields.io/badge/platforms-Android%20%C2%B7%20Windows%20(скоро)-3fb950">
   <a href="https://github.com/remnawave"><img alt="Remnawave" src="https://img.shields.io/badge/Remnawave-3.x-0e8a9e"></a>
-  <a href="https://github.com/3APA3A-3AHO3A/FixError-releases"><img alt="core" src="https://img.shields.io/badge/core-Prizrak--Core%20(mihomo)-8957e5"></a>
+  <a href="https://github.com/3APA3A-3AHO3A/FixError-core"><img alt="core" src="https://img.shields.io/badge/core-Prizrak--Core%20(mihomo)-8957e5"></a>
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-all%20rights%20reserved-6e7681"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/3APA3A-3AHO3A/FixError-APP/releases/tag/android-test">⬇️ Скачать</a> &nbsp;·&nbsp; <a href="#возможности">✨ Возможности</a> &nbsp;·&nbsp; <a href="#провайдерам">🧭 Провайдерам</a> &nbsp;·&nbsp; <a href="#приватность">🙈 Приватность</a> &nbsp;·&nbsp; <a href="README.en.md">🇬🇧 English</a>
+  <a href="https://github.com/3APA3A-3AHO3A/FixError-releases/releases/tag/android-test">⬇️ Скачать</a> &nbsp;·&nbsp; <a href="#возможности">✨ Возможности</a> &nbsp;·&nbsp; <a href="#провайдерам">🧭 Провайдерам</a> &nbsp;·&nbsp; <a href="#приватность">🙈 Приватность</a> &nbsp;·&nbsp; <a href="README.en.md">🇬🇧 English</a>
 </p>
 
 **FixError** — VPN-клиент для подписок на панелях [Remnawave](https://github.com/remnawave) и любых других, что отдают конфиг mihomo. Вставили ссылку, нажали «Подключить», всё. Название, трафик, срок подписки и объявления приходят от вашего провайдера.
 
 > [!TIP]
-> **Быстрый старт.** Скачайте APK из [тестовой сборки](https://github.com/3APA3A-3AHO3A/FixError-APP/releases/tag/android-test) (`arm64` подходит почти всем телефонам), установите, вставьте ссылку на подписку и нажмите «Подключить».
+> **Быстрый старт.** Скачайте APK из [тестовой сборки](https://github.com/3APA3A-3AHO3A/FixError-releases/releases/tag/android-test) (`arm64` подходит почти всем телефонам), установите, вставьте ссылку на подписку и нажмите «Подключить».
 
 > [!IMPORTANT]
 > **Ранняя версия.** Сейчас это прототип для Android 7 и новее. Версия для Windows, плитка в шторке, раздельное туннелирование и уведомления провайдера в работе.
@@ -52,13 +52,13 @@ FixError представляется панели так: `mihomo/<версия
 
 ## Ядро и лицензия
 
-Код приложения закрыт, все права защищены (см. [LICENSE](LICENSE)). Ядро — отдельная программа под GPL-3.0. Его исходники, наши правки и сборки лежат в [FixError-releases](https://github.com/3APA3A-3AHO3A/FixError-releases).
+Код приложения закрыт, все права защищены (см. [LICENSE](LICENSE)). Ядро — отдельная программа под GPL-3.0. Его исходники, наши правки и сборки лежат в [FixError-core](https://github.com/3APA3A-3AHO3A/FixError-core).
 
 <details>
 <summary><b>Для разработчиков</b></summary>
 
 ```bash
-tool/fetch-core.sh                      # ядро из релиза FixError-releases (tool/core.env)
+tool/fetch-core.sh                      # ядро из релиза FixError-core (tool/core.env)
 flutter build apk --release --split-per-abi
 ```
 
