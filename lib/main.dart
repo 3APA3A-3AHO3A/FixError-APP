@@ -26,6 +26,6 @@ class FixErrorApp extends StatelessWidget {
 class _NotYet extends StatelessWidget {
   const _NotYet();
   @override
-  Widget build(BuildContext context) => const Scaffold(
-      body: Center(child: Text('Версия для этой системы скоро появится.')));
+  Widget build(BuildContext context) =>
+      const Scaffold(body: Center(child: Text('Версия для этой системы скоро появится.')));
 }

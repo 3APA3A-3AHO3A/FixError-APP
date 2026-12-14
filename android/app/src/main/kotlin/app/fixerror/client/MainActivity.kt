@@ -1,57 +1,133 @@
 package app.fixerror.client
 
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.net.VpnService
 import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
+import kotlin.concurrent.thread
 
 class MainActivity : FlutterActivity() {
     private var pendingPrepare: MethodChannel.Result? = null
+    private var channel: MethodChannel? = null
+    private var pendingLink: String? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fixerror/core")
-            .setMethodCallHandler { call, result ->
-                when (call.method) {
-                    "paths" -> {
-                        val home = FixVpnService.coreHome(this)
-                        result.success(mapOf("home" to home.path, "log" to "${home.path}/core.log"))
-                    }
-                    "prepare" -> {
-                        val intent = VpnService.prepare(this)
-                        if (intent == null) {
-                            result.success(true)
-                        } else {
-                            pendingPrepare = result
-                            @Suppress("DEPRECATION")
-                            startActivityForResult(intent, REQ_VPN)
-                        }
-                    }
-                    "start" -> {
-                        val i = Intent(this, FixVpnService::class.java)
-                            .setAction(FixVpnService.ACTION_START)
-                        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
-                        result.success(null)
-                    }
-                    "stop" -> {
-                        startService(
-                            Intent(this, FixVpnService::class.java)
-                                .setAction(FixVpnService.ACTION_STOP)
-                        )
-                        result.success(null)
-                    }
-                    "status" -> result.success(
-                        mapOf(
-                            "state" to FixVpnService.state,
-                            "pid" to FixVpnService.corePid,
-                            "since" to FixVpnService.since,
-                        )
-                    )
-                    else -> result.notImplemented()
+        pendingLink = linkOf(intent)
+        val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fixerror/core")
+        channel = ch
+        ch.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "paths" -> {
+                    val home = FixVpnService.coreHome(this)
+                    result.success(mapOf("home" to home.path, "log" to "${home.path}/core.log"))
                 }
+                "prepare" -> {
+                    val intent = VpnService.prepare(this)
+                    if (intent == null) {
+                        result.success(true)
+                    } else {
+                        pendingPrepare = result
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(intent, REQ_VPN)
+                    }
+                }
+                "start" -> {
+                    val i = Intent(this, FixVpnService::class.java)
+                        .setAction(FixVpnService.ACTION_START)
+                    if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+                    result.success(null)
+                }
+                "stop" -> {
+                    startService(
+                        Intent(this, FixVpnService::class.java)
+                            .setAction(FixVpnService.ACTION_STOP)
+                    )
+                    result.success(null)
+                }
+                "status" -> result.success(
+                    mapOf(
+                        "state" to FixVpnService.state,
+                        "pid" to FixVpnService.corePid,
+                        "since" to FixVpnService.since,
+                    )
+                )
+                "takeLink" -> {
+                    result.success(pendingLink)
+                    pendingLink = null
+                }
+                "apps" -> thread {
+                    val list = installedApps()
+                    runOnUiThread { result.success(list) }
+                }
+                "appIcon" -> {
+                    val pkg = call.arguments as String
+                    thread {
+                        val png = iconPng(pkg)
+                        runOnUiThread { result.success(png) }
+                    }
+                }
+                else -> result.notImplemented()
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val link = linkOf(intent) ?: return
+        val ch = channel
+        if (ch == null) pendingLink = link else ch.invokeMethod("link", link)
+    }
+
+    /** Ссылка на подписку из fixerror://, clash:// и подобных схем. */
+    private fun linkOf(i: Intent?): String? {
+        val data = i?.data ?: return null
+        val scheme = data.scheme?.lowercase() ?: return null
+        if (scheme !in setOf("fixerror", "clash", "clashmeta", "flclash", "mihomo")) return null
+        return data.toString()
+    }
+
+    /** Приложения с иконкой в лаунчере, кроме самого FixError. */
+    private fun installedApps(): List<Map<String, Any>> {
+        val pm = packageManager
+        val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        @Suppress("DEPRECATION")
+        val acts = pm.queryIntentActivities(main, 0)
+        val seen = HashSet<String>()
+        val out = ArrayList<Map<String, Any>>()
+        for (a in acts) {
+            val ai = a.activityInfo?.applicationInfo ?: continue
+            if (ai.packageName == packageName || !seen.add(ai.packageName)) continue
+            out.add(
+                mapOf(
+                    "package" to ai.packageName,
+                    "label" to (pm.getApplicationLabel(ai)?.toString() ?: ai.packageName),
+                    "system" to ((ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0),
+                )
+            )
+        }
+        out.sortBy { (it["label"] as String).lowercase() }
+        return out
+    }
+
+    private fun iconPng(pkg: String): ByteArray? = try {
+        val d = packageManager.getApplicationIcon(pkg)
+        val size = 96
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        d.setBounds(0, 0, size, size)
+        d.draw(c)
+        val out = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        out.toByteArray()
+    } catch (_: Exception) {
+        null
     }
 
     @Deprecated("startActivityForResult")

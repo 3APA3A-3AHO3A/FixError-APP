@@ -18,6 +18,24 @@ class CoreChannel {
   static Future<void> start() => _ch.invokeMethod('start');
   static Future<void> stop() => _ch.invokeMethod('stop');
 
+  /// Ссылка, с которой открыли приложение (fixerror://, clash://), один раз.
+  static Future<String?> takeLink() => _ch.invokeMethod<String>('takeLink');
+
+  /// Ссылки, пришедшие, пока приложение открыто.
+  static void onLink(void Function(String link) handler) {
+    _ch.setMethodCallHandler((call) async {
+      if (call.method == 'link' && call.arguments is String) handler(call.arguments as String);
+    });
+  }
+
+  /// Приложения из лаунчера для раздельного туннелирования.
+  static Future<List<AppEntry>> apps() async {
+    final l = await _ch.invokeListMethod<Map<Object?, Object?>>('apps') ?? const [];
+    return [for (final m in l) AppEntry(m['package'] as String, m['label'] as String? ?? '', m['system'] == true)];
+  }
+
+  static Future<Uint8List?> appIcon(String package) => _ch.invokeMethod<Uint8List>('appIcon', package);
+
   static Future<({String state, int pid, DateTime? since})> status() async {
     final m = await _ch.invokeMapMethod<String, Object?>('status');
     final since = (m?['since'] as num?)?.toInt() ?? 0;
@@ -27,6 +45,22 @@ class CoreChannel {
       since: since > 0 ? DateTime.fromMillisecondsSinceEpoch(since) : null,
     );
   }
+}
+
+class AppEntry {
+  const AppEntry(this.package, this.label, this.system);
+  final String package;
+  final String label;
+  final bool system;
+}
+
+/// Раздельное туннелирование: off — всё через VPN, exclude — кроме выбранных,
+/// only — только выбранные.
+class SplitTunnel {
+  const SplitTunnel(this.mode, this.apps);
+  final String mode;
+  final Set<String> apps;
+  Map<String, Object?> toJson() => {'mode': mode, 'apps': apps.toList()..sort()};
 }
 
 /// Постоянные данные приложения в его папке: HWID и секрет управления ядром.
@@ -74,6 +108,20 @@ class LocalState {
 
   set subscriptionInfo(Map<String, Object?>? v) =>
       File('$home/subscription-info.json').writeAsStringSync(jsonEncode(v));
+
+  /// Раздельное туннелирование; файл читает и VPN-служба при подключении.
+  SplitTunnel get split {
+    try {
+      final j = jsonDecode(File('$home/split.json').readAsStringSync()) as Map;
+      return SplitTunnel(j['mode'] as String? ?? 'off', {
+        for (final a in (j['apps'] as List? ?? const [])) a as String,
+      });
+    } on Exception {
+      return const SplitTunnel('off', {});
+    }
+  }
+
+  set split(SplitTunnel v) => File('$home/split.json').writeAsStringSync(jsonEncode(v.toJson()));
 }
 
 /// REST API ядра (external-controller) на 127.0.0.1.
@@ -105,9 +153,12 @@ class CoreApi {
   Future<Map<String, int>> groupDelay(String group) async {
     final r = await http
         .get(
-            _u('/group/${Uri.encodeComponent(group)}/delay'
-                '?url=${Uri.encodeQueryComponent(_testUrl)}&timeout=5000'),
-            headers: _h)
+          _u(
+            '/group/${Uri.encodeComponent(group)}/delay'
+            '?url=${Uri.encodeQueryComponent(_testUrl)}&timeout=5000',
+          ),
+          headers: _h,
+        )
         .timeout(const Duration(seconds: 15));
     if (r.statusCode != 200) return const {};
     final m = jsonDecode(utf8.decode(r.bodyBytes)) as Map;
@@ -131,18 +182,94 @@ class CoreApi {
   }
 
   Future<void> select(String group, String proxy) async {
-    await http.put(_u('/proxies/${Uri.encodeComponent(group)}'),
-        headers: {..._h, 'Content-Type': 'application/json'}, body: jsonEncode({'name': proxy}));
+    await http.put(
+      _u('/proxies/${Uri.encodeComponent(group)}'),
+      headers: {..._h, 'Content-Type': 'application/json'},
+      body: jsonEncode({'name': proxy}),
+    );
   }
+
+  /// Перечитать конфиг с диска без разрыва VPN.
+  Future<bool> reload(String path) async {
+    final r = await http
+        .put(
+          _u('/configs?force=true'),
+          headers: {..._h, 'Content-Type': 'application/json'},
+          body: jsonEncode({'path': path}),
+        )
+        .timeout(const Duration(seconds: 15));
+    return r.statusCode == 204 || r.statusCode == 200;
+  }
+
+  /// Активные соединения.
+  Future<List<Conn>> connections() async {
+    final r = await http.get(_u('/connections'), headers: _h).timeout(const Duration(seconds: 3));
+    final m = jsonDecode(utf8.decode(r.bodyBytes)) as Map;
+    return [for (final c in (m['connections'] as List? ?? const [])) Conn.fromJson(c as Map)];
+  }
+
+  Future<void> closeConnection(String id) => http.delete(_u('/connections/${Uri.encodeComponent(id)}'), headers: _h);
+
+  Future<void> closeAll() => http.delete(_u('/connections'), headers: _h);
 
   Future<int?> delay(String proxy) async {
     final r = await http
         .get(
-            _u('/proxies/${Uri.encodeComponent(proxy)}/delay'
-                '?url=${Uri.encodeQueryComponent(_testUrl)}&timeout=5000'),
-            headers: _h)
+          _u(
+            '/proxies/${Uri.encodeComponent(proxy)}/delay'
+            '?url=${Uri.encodeQueryComponent(_testUrl)}&timeout=5000',
+          ),
+          headers: _h,
+        )
         .timeout(const Duration(seconds: 7));
     return r.statusCode == 200 ? (jsonDecode(r.body) as Map)['delay'] as int? : null;
+  }
+}
+
+/// Соединение из /connections.
+class Conn {
+  Conn({
+    required this.id,
+    required this.host,
+    required this.network,
+    required this.chains,
+    required this.rule,
+    required this.up,
+    required this.down,
+    required this.start,
+    this.process,
+  });
+
+  final String id;
+  final String host;
+  final String network;
+  final List<String> chains;
+  final String rule;
+  final int up;
+  final int down;
+  final DateTime? start;
+  final String? process;
+
+  factory Conn.fromJson(Map j) {
+    final m = (j['metadata'] as Map?) ?? const {};
+    final host = (m['host'] as String?)?.isNotEmpty == true
+        ? m['host'] as String
+        : (m['sniffHost'] as String?)?.isNotEmpty == true
+        ? m['sniffHost'] as String
+        : '${m['destinationIP'] ?? ''}';
+    final port = m['destinationPort'];
+    final rp = (j['rulePayload'] as String?) ?? '';
+    return Conn(
+      id: j['id'] as String,
+      host: port == null || '$port'.isEmpty ? host : '$host:$port',
+      network: (m['network'] as String? ?? '').toUpperCase(),
+      chains: [for (final c in (j['chains'] as List? ?? const [])) '$c'],
+      rule: rp.isEmpty ? '${j['rule'] ?? ''}' : '${j['rule']} $rp',
+      up: (j['upload'] as num?)?.toInt() ?? 0,
+      down: (j['download'] as num?)?.toInt() ?? 0,
+      start: DateTime.tryParse('${j['start'] ?? ''}'),
+      process: (m['process'] as String?)?.isNotEmpty == true ? m['process'] as String : null,
+    );
   }
 }
 

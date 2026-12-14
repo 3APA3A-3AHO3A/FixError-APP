@@ -60,23 +60,23 @@ class _LogPageState extends State<LogPage> {
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: _text));
               if (context.mounted) {
-                ScaffoldMessenger.of(context)
-                    .showSnackBar(const SnackBar(content: Text('Журнал скопирован')));
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Журнал скопирован')));
               }
             },
           ),
         ],
       ),
       body: _text.isEmpty
-          ? const Center(child: Text('Журнал пуст', style: TextStyle(color: Fx.muted)))
+          ? const Center(
+              child: Text('Журнал пуст', style: TextStyle(color: Fx.muted)),
+            )
           : ListView(
               reverse: true,
               padding: const EdgeInsets.all(16),
               children: [
                 SelectableText(
                   _text,
-                  style: const TextStyle(
-                      fontFamily: 'monospace', fontSize: 11.5, height: 1.45, color: Fx.text),
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5, height: 1.45, color: Fx.text),
                 ),
               ],
             ),
