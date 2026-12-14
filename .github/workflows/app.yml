@@ -51,9 +51,26 @@ jobs:
           cache: true
       - name: Ядро
         run: tool/fetch-core.sh
+      - name: Ключ подписи
+        # Секрет есть только в этом репозитории; без него сборка подписывается отладочным ключом.
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/fixerror.jks"
+            echo "FX_KEYSTORE_FILE=$RUNNER_TEMP/fixerror.jks" >> "$GITHUB_ENV"
+            echo "Подпись постоянным тестовым ключом"
+          else
+            echo "::warning::Секрета ANDROID_KEYSTORE_B64 нет, подпись отладочным ключом"
+          fi
       - name: APK
         # Отдельный APK под каждую архитектуру: каждый втрое меньше общего.
-        run: flutter build apk --release --split-per-abi
+        # Номер сборки растёт с каждым запуском, чтобы обновление ставилось поверх.
+        env:
+          FX_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          FX_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          FX_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: flutter build apk --release --split-per-abi --build-number=${{ github.run_number }}
       - name: Ядро внутри APK
         run: |
           set -euo pipefail
@@ -69,7 +86,8 @@ jobs:
           retention-days: 14
 
   # Тестовая сборка из main: всегда лежит в пред-релизе android-test, чтобы
-  # её можно было скачать прямо на телефон. Подписана отладочным ключом.
+  # её можно было скачать прямо на телефон. Файлы заменяются на месте, а не
+  # через удаление релиза, чтобы ссылка не пропадала во время обновления.
   android-test-release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [check, android]
@@ -89,7 +107,11 @@ jobs:
           mv app-arm64-v8a-release.apk FixError-test-arm64.apk
           mv app-armeabi-v7a-release.apk FixError-test-armv7.apk
           mv app-x86_64-release.apk FixError-test-x86_64.apk
-          gh release delete android-test --yes --cleanup-tag 2>/dev/null || true
-          gh release create android-test FixError-test-*.apk --prerelease --target "$GITHUB_SHA" \
-            --title "Тестовая сборка Android" \
-            --notes "Прототип из main, коммит ${GITHUB_SHA::7}. Подписан отладочным ключом, только для проверки. arm64 — почти все телефоны, armv7 — старые 32-битные, x86_64 — эмулятор на ПК."
+          notes="Прототип из main, коммит ${GITHUB_SHA::7}, сборка ${GITHUB_RUN_NUMBER}. Только для проверки. arm64 — почти все телефоны, armv7 — старые 32-битные, x86_64 — эмулятор на ПК."
+          if gh release view android-test >/dev/null 2>&1; then
+            gh release upload android-test FixError-test-*.apk --clobber
+            gh release edit android-test --notes "$notes"
+          else
+            gh release create android-test FixError-test-*.apk --prerelease --target "$GITHUB_SHA" \
+              --title "Тестовая сборка Android" --notes "$notes"
+          fi
