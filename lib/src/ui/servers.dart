@@ -65,18 +65,29 @@ class GroupCardState extends State<GroupCard> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          g.name,
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                g.name,
+                                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (!widget.app.can('servers')) ...[
+                              const SizedBox(width: 6),
+                              const Tooltip(
+                                message: 'Выбор задал провайдер',
+                                child: Icon(Icons.lock_outline_rounded, size: 15, color: Fx.muted),
+                              ),
+                            ],
+                          ],
                         ),
                         const SizedBox(height: 2),
-                        Text(
+                        ServerLabel(
                           leaf,
                           style: const TextStyle(color: Fx.muted, fontSize: 12.5, fontWeight: FontWeight.w600),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                         ),
                       ],
                     ),
@@ -114,11 +125,13 @@ class GroupCardState extends State<GroupCard> {
                                 width: w,
                                 child: _ServerTile(
                                   name: name,
+                                  isGroup: proxies[name]?.isGroup ?? false,
+                                  locked: !widget.app.can('servers'),
                                   sub: _subtitle(proxies, name),
                                   ms: _ms(name),
                                   testing: _testing && !_delays.containsKey(name),
                                   selected: g.now == name,
-                                  onTap: () => widget.app.select(g.name, name),
+                                  onTap: widget.app.can('servers') ? () => widget.app.select(g.name, name) : null,
                                 ),
                               ),
                           ],
@@ -152,6 +165,8 @@ class GroupCardState extends State<GroupCard> {
 class _ServerTile extends StatelessWidget {
   const _ServerTile({
     required this.name,
+    required this.isGroup,
+    required this.locked,
     required this.sub,
     required this.ms,
     required this.testing,
@@ -159,16 +174,18 @@ class _ServerTile extends StatelessWidget {
     required this.onTap,
   });
   final String name;
+  final bool isGroup;
+  final bool locked;
   final String sub;
   final int? ms;
   final bool testing;
   final bool selected;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? const Color(0xFF1C2B3D) : Fx.surfaceHi,
+      color: selected ? Color.alphaBlend(Fx.accent.withValues(alpha: 0.1), Fx.surfaceHi) : Fx.surfaceHi,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
         side: BorderSide(color: selected ? Fx.accent : Colors.transparent, width: 1.2),
@@ -184,26 +201,27 @@ class _ServerTile extends StatelessWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  ServerMark(name: name, isGroup: isGroup, size: 26),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      name,
+                      withoutFlag(name),
                       style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, height: 1.25),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  if (selected) const Icon(Icons.check_circle_rounded, color: Fx.accent, size: 20),
+                  if (selected) Icon(Icons.check_circle_rounded, color: Fx.accent, size: 20),
                 ],
               ),
               const SizedBox(height: 14),
               Row(
                 children: [
                   Expanded(
-                    child: Text(
+                    child: ServerLabel(
                       sub,
+                      flagSize: 12,
                       style: const TextStyle(color: Fx.muted, fontSize: 11.5, fontWeight: FontWeight.w600),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   const SizedBox(width: 4),

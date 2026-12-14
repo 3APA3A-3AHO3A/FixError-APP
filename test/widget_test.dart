@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:fixerror/src/policy.dart';
 import 'package:fixerror/src/subscription.dart';
 import 'package:fixerror/src/ui/controller.dart';
 import 'package:http/http.dart' as http;
@@ -99,5 +100,32 @@ void main() {
     final back = SubscriptionInfo.fromJson(i.toJson());
     expect(back.updateHours, 6);
     expect(back.updatedAt, isNotNull);
+  });
+
+  test('заголовки провайдера fixerror-*', () {
+    final i = SubscriptionInfo.fromHeaders({
+      'fixerror-brand-name': 'base64:${base64.encode(utf8.encode('Мой VPN'))}',
+      'fixerror-brand-color': '#8B5CF6',
+      'fixerror-brand-logo': 'http://insecure.example/logo.svg',
+      'fixerror-split-mode': 'exclude',
+      'fixerror-split-apps': 'ru.sberbankmobile, ru.gosuslugi.pos, not a package',
+      'fixerror-lock': 'split, servers, unknown',
+      'fixerror-hide': 'connections',
+      'fixerror-auto-connect': 'true',
+      'fixerror-announce-color': 'warning',
+    });
+    final p = i.policy;
+    expect(p.brandName, 'Мой VPN');
+    expect(p.brandColor?.toARGB32(), 0xFF8B5CF6);
+    expect(p.brandLogo, isNull, reason: 'только https');
+    expect(p.splitMode, 'exclude');
+    expect(p.splitApps, ['ru.sberbankmobile', 'ru.gosuslugi.pos']);
+    expect(p.lock, {'split', 'servers'});
+    expect(p.hidden('connections'), isTrue);
+    expect(p.autoConnect, isTrue);
+    expect(p.announceColor, 'warning');
+    final back = ProviderPolicy.fromJson(p.toJson());
+    expect(back.lock, p.lock);
+    expect(back.brandColor, p.brandColor);
   });
 }

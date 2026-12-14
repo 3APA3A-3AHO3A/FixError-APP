@@ -16,8 +16,9 @@ class SplitPage extends StatefulWidget {
 }
 
 class _SplitPageState extends State<SplitPage> {
-  late SplitTunnel _split = widget.app.local!.split;
+  late SplitTunnel _split = widget.app.split;
   late final Set<String> _picked = {..._split.apps};
+  bool get _locked => !widget.app.can('split');
   List<AppEntry>? _apps;
   String _query = '';
   bool _system = false;
@@ -32,10 +33,22 @@ class _SplitPageState extends State<SplitPage> {
   }
 
   void _save() {
+    if (_locked) return;
     _split = SplitTunnel(_split.mode, {..._picked});
-    widget.app.local!.split = _split;
+    widget.app.setSplit(_split);
     _dirty = widget.app.running;
     setState(() {});
+  }
+
+  void _reset() {
+    widget.app.setSplit(null);
+    setState(() {
+      _split = widget.app.split;
+      _picked
+        ..clear()
+        ..addAll(_split.apps);
+      _dirty = widget.app.running;
+    });
   }
 
   void _mode(String m) {
@@ -61,7 +74,8 @@ class _SplitPageState extends State<SplitPage> {
             final pb = _picked.contains(b.package) ? 0 : 1;
             return pa != pb ? pa - pb : a.label.toLowerCase().compareTo(b.label.toLowerCase());
           });
-    final off = _split.mode == 'off';
+    final off = _split.mode == 'off' || _locked;
+    final providerHas = widget.app.policy.splitMode != null;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Раздельное туннелирование'),
@@ -84,8 +98,24 @@ class _SplitPageState extends State<SplitPage> {
               ButtonSegment(value: 'only', label: Text('Только')),
             ],
             selected: {_split.mode},
-            onSelectionChanged: (s) => _mode(s.first),
+            onSelectionChanged: _locked ? null : (s) => _mode(s.first),
           ),
+          if (_locked || (providerHas && widget.app.splitIsProvider)) ...[
+            const SizedBox(height: 12),
+            _Note(
+              icon: Icons.lock_outline_rounded,
+              text: _locked
+                  ? 'Список задал провайдер, изменить его нельзя.'
+                  : 'Сейчас действует список провайдера. Можно изменить его под себя.',
+            ),
+          ] else if (providerHas) ...[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: _reset,
+              icon: const Icon(Icons.restart_alt_rounded),
+              label: const Text('Вернуть настройки провайдера'),
+            ),
+          ],
           const SizedBox(height: 10),
           Text(switch (_split.mode) {
             'exclude' =>
@@ -143,6 +173,27 @@ class _SplitPageState extends State<SplitPage> {
       ),
     );
   }
+}
+
+class _Note extends StatelessWidget {
+  const _Note({required this.icon, required this.text});
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(color: Fx.surface, borderRadius: BorderRadius.circular(14)),
+    child: Row(
+      children: [
+        Icon(icon, size: 18, color: Fx.muted),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(text, style: const TextStyle(color: Fx.muted, fontSize: 13.5)),
+        ),
+      ],
+    ),
+  );
 }
 
 class _AppIcon extends StatefulWidget {
