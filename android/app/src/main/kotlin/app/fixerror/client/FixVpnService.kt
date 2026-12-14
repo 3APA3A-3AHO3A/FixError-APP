@@ -34,6 +34,10 @@ class FixVpnService : VpnService() {
         @Volatile var corePid: Int = 0
             private set
 
+        /** Когда подключились (мс), 0 — не подключены. */
+        @Volatile var since: Long = 0
+            private set
+
         fun coreHome(service: android.content.Context): File =
             File(service.filesDir, "core").apply { mkdirs() }
     }
@@ -89,6 +93,7 @@ class FixVpnService : VpnService() {
             return fail("запуск ядра: ${e.message}")
         }
         corePid = pid
+        since = System.currentTimeMillis()
         state = "running"
         Log.i(TAG, "core started, pid $pid")
 
@@ -114,6 +119,7 @@ class FixVpnService : VpnService() {
         }
         try { tun?.close() } catch (_: Exception) {}
         tun = null
+        since = 0
         state = finalState
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()

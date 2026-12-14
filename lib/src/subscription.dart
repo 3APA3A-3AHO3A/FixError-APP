@@ -34,6 +34,28 @@ class SubscriptionInfo {
 
   int get used => upload + download;
 
+  Map<String, Object?> toJson() => {
+        'title': title,
+        'upload': upload,
+        'download': download,
+        'total': total,
+        'expire': expire?.millisecondsSinceEpoch,
+        'supportUrl': supportUrl,
+        'announce': announce,
+      };
+
+  factory SubscriptionInfo.fromJson(Map j) => SubscriptionInfo(
+        title: j['title'] as String?,
+        upload: (j['upload'] as num?)?.toInt() ?? 0,
+        download: (j['download'] as num?)?.toInt() ?? 0,
+        total: (j['total'] as num?)?.toInt() ?? 0,
+        expire: j['expire'] == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch((j['expire'] as num).toInt(), isUtc: true),
+        supportUrl: j['supportUrl'] as String?,
+        announce: j['announce'] as String?,
+      );
+
   factory SubscriptionInfo.fromHeaders(Map<String, String> headers) {
     String? h(String name) {
       final v = headers[name];
