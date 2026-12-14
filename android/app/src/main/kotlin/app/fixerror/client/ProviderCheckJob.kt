@@ -54,13 +54,18 @@ class ProviderCheckJob : JobService() {
         fun schedule(ctx: Context) {
             val js = ctx.getSystemService(JobScheduler::class.java) ?: return
             if (js.getPendingJob(JOB_ID) != null) return
-            js.schedule(
-                JobInfo.Builder(JOB_ID, ComponentName(ctx, ProviderCheckJob::class.java))
-                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                    .setPeriodic(PERIOD_MS)
-                    .setPersisted(true)
-                    .build()
-            )
+            // Фоновая проверка не должна ронять запуск приложения ни при каких условиях.
+            try {
+                js.schedule(
+                    JobInfo.Builder(JOB_ID, ComponentName(ctx, ProviderCheckJob::class.java))
+                        .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                        .setPeriodic(PERIOD_MS)
+                        .setPersisted(true)
+                        .build()
+                )
+            } catch (e: Exception) {
+                android.util.Log.w("FixError", "provider check job: ${e.message}")
+            }
         }
 
         fun check(ctx: Context) {
