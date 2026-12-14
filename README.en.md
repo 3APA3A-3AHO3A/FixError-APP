@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/3APA3A-3AHO3A/FixError-releases/releases/tag/android-test">⬇️ Download</a> &nbsp;·&nbsp; <a href="#features">✨ Features</a> &nbsp;·&nbsp; <a href="#for-providers">🧭 For providers</a> &nbsp;·&nbsp; <a href="#privacy">🙈 Privacy</a> &nbsp;·&nbsp; <a href="README.md">🇷🇺 Русский</a>
+  <a href="https://github.com/3APA3A-3AHO3A/FixError-releases/releases/tag/android-test">⬇️ Download</a> &nbsp;·&nbsp; <a href="#features">✨ Features</a> &nbsp;·&nbsp; <a href="#for-providers">🧭 For providers</a> &nbsp;·&nbsp; <a href="#privacy">🙈 Privacy</a> &nbsp;·&nbsp; <a href="https://fixerror-2.gitbook.io/fixerror-docs/">📖 Docs</a> &nbsp;·&nbsp; <a href="README.md">🇷🇺 Русский</a>
 </p>
 
 **FixError** is a VPN client for subscriptions from [Remnawave](https://github.com/remnawave) panels and any other panel that serves a mihomo config. Paste the link, tap “Connect”, done. Name, traffic, expiry and announcements come from your provider.
