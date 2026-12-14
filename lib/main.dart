@@ -9,6 +9,9 @@ import 'src/ui/home_page.dart';
 import 'src/ui/theme.dart';
 
 void main() {
+  // Контроллер обращается к платформе ещё до runApp: без привязки каналы недоступны
+  // и запуск обрывается на чёрном экране.
+  WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(() async* {
     for (final (pkg, file) in [('Inter', 'Inter-OFL.txt'), ('Lucide', 'Lucide-LICENSE.txt')]) {
       yield LicenseEntryWithLineBreaks([pkg], await rootBundle.loadString('assets/fonts/$file'));
