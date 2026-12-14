@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../subscription.dart';
 import 'controller.dart';
+import 'home_page.dart' show openUrl;
 import 'icons.dart';
 import 'profiles_page.dart';
 import 'split_page.dart';
@@ -200,6 +201,8 @@ class SettingsTab extends StatelessWidget {
     );
   }
 
+  static const docsUrl = 'https://fixerror-2.gitbook.io/fixerror-docs/';
+
   void _about(BuildContext context) {
     showModalBottomSheet<void>(
       context: context,
@@ -223,6 +226,8 @@ class SettingsTab extends StatelessWidget {
                 style: Tx.para.copyWith(color: c.muted),
               ),
               const SizedBox(height: Sp.xl),
+              Btn('Документация', icon: Lu.circleHelp, expand: true, onTap: () => openUrl(docsUrl)),
+              const SizedBox(height: Sp.sm),
               Btn(
                 'Лицензии',
                 icon: Lu.fileText,
