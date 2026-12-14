@@ -122,24 +122,45 @@ class ProviderPolicy {
         if (allowed.contains(p.trim().toLowerCase())) p.trim().toLowerCase(),
     };
 
-    final mode = h('fixerror-split-mode')?.toLowerCase();
+    // Совместимые заголовки других клиентов (Happ, FlClashX): берутся, только
+    // если нет своего fixerror-*, чтобы провайдеру не дублировать настройки.
+    String? any(List<String> names) {
+      for (final n in names) {
+        final v = h(n);
+        if (v != null) return v;
+      }
+      return null;
+    }
+
+    final happMode = h('per-app-proxy-mode')?.toLowerCase();
+    final happInvert = h('per-app-proxy-list-invert');
+    final happList = happMode == 'off' ? null : happInvert ?? h('per-app-proxy-list');
+    final mode =
+        h('fixerror-split-mode')?.toLowerCase() ??
+        (happMode == 'off'
+            ? 'all'
+            : happList == null
+            ? null
+            : happInvert != null || happMode == 'bypass'
+            ? 'exclude'
+            : 'only');
     final color = h('fixerror-announce-color')?.toLowerCase();
     return ProviderPolicy(
-      brandName: h('fixerror-brand-name'),
-      brandLogo: _url(h('fixerror-brand-logo')),
-      brandColor: parseColor(h('fixerror-brand-color')),
+      brandName: any(['fixerror-brand-name', 'flclashx-servicename']),
+      brandLogo: _url(any(['fixerror-brand-logo', 'flclashx-servicelogo'])),
+      brandColor: parseColor(h('fixerror-brand-color') ?? h('flclashx-hex')?.split(':').first),
       announceColor: announceColors.contains(color) ? color : null,
       announceButtonText: h('fixerror-announce-button-text'),
       announceButtonUrl: _url(h('fixerror-announce-button-url')),
-      renewUrl: _url(h('fixerror-renew-url')),
+      renewUrl: _url(any(['fixerror-renew-url', 'sub-expire-button-link', 'flclashx-buyplan'])),
       splitMode: splitModes.contains(mode) ? mode : null,
       splitApps: [
-        for (final p in (h('fixerror-split-apps') ?? '').split(RegExp(r'[,\s]+')))
+        for (final p in (h('fixerror-split-apps') ?? happList ?? '').split(RegExp(r'[,\s]+')))
           if (RegExp(r'^[A-Za-z][\w]*(\.[A-Za-z_][\w]*)+$').hasMatch(p.trim())) p.trim(),
       ],
-      pingUrl: _url(h('fixerror-ping-url')),
-      mainGroup: h('fixerror-main-group'),
-      autoConnect: _bool(h('fixerror-auto-connect')),
+      pingUrl: _url(any(['fixerror-ping-url', 'check-url-via-proxy'])),
+      mainGroup: any(['fixerror-main-group', 'flclashx-serverinfo']),
+      autoConnect: _bool(any(['fixerror-auto-connect', 'subscription-autoconnect'])),
       lock: list('fixerror-lock', lockKeys),
       hide: list('fixerror-hide', hideKeys),
       description: h('fixerror-description'),

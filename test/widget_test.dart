@@ -182,4 +182,32 @@ void main() {
     expect(back.news.first.id, p.news.first.id);
     expect(NewsItem.parseList(jsonEncode(List.filled(30, {'title': 'x'}))).length, 20);
   });
+
+  test('совместимые заголовки Happ и FlClashX', () {
+    final p = SubscriptionInfo.fromHeaders({
+      'flclashx-servicename': 'Other VPN',
+      'flclashx-hex': 'FF5733:vibrant',
+      'flclashx-serverinfo': 'Proxy',
+      'sub-expire-button-link': 'https://example.org/renew',
+      'subscription-autoconnect': '1',
+      'check-url-via-proxy': 'https://cp.cloudflare.com/generate_204',
+      'per-app-proxy-mode': 'on',
+      'per-app-proxy-list-invert': 'ru.sberbankmobile,ru.gosuslugi.pos',
+    }).policy;
+    expect(p.brandName, 'Other VPN');
+    expect(p.brandColor?.toARGB32(), 0xFFFF5733);
+    expect(p.mainGroup, 'Proxy');
+    expect(p.renewUrl, 'https://example.org/renew');
+    expect(p.autoConnect, isTrue);
+    expect(p.pingUrl, 'https://cp.cloudflare.com/generate_204');
+    expect(p.splitMode, 'exclude');
+    expect(p.splitApps, ['ru.sberbankmobile', 'ru.gosuslugi.pos']);
+    final own = SubscriptionInfo.fromHeaders({
+      'fixerror-brand-name': 'Мой',
+      'flclashx-servicename': 'Other',
+      'per-app-proxy-list': 'org.telegram.messenger',
+    }).policy;
+    expect(own.brandName, 'Мой', reason: 'свой заголовок важнее совместимого');
+    expect(own.splitMode, 'only');
+  });
 }
