@@ -90,7 +90,14 @@ class PillNav extends StatelessWidget {
   final List<(IconData, String)> items;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, c) {
+      final w = ((c.maxWidth - 12) / items.length).clamp(60.0, 92.0);
+      return _bar(w);
+    },
+  );
+
+  Widget _bar(double itemWidth) {
     return Container(
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
@@ -108,7 +115,7 @@ class PillNav extends StatelessWidget {
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 220),
                 curve: Curves.easeOut,
-                width: 92,
+                width: itemWidth,
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 decoration: BoxDecoration(
                   color: i == index ? Fx.primary.withValues(alpha: 0.16) : Colors.transparent,
@@ -121,6 +128,9 @@ class PillNav extends StatelessWidget {
                     const SizedBox(height: 3),
                     Text(
                       items[i].$2,
+                      maxLines: 1,
+                      overflow: TextOverflow.fade,
+                      softWrap: false,
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,
@@ -159,7 +169,7 @@ class ConnectBar extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(99),
           gradient: on || busy ? null : Fx.connected,
-          color: on || busy ? Fx.primary.withValues(alpha: 0.10) : null,
+          color: on || busy ? Color.alphaBlend(Fx.primary.withValues(alpha: 0.14), Fx.bgTop) : null,
           border: Border.all(color: on || busy ? Fx.accent : Colors.transparent, width: 1.5),
           boxShadow: on
               ? [BoxShadow(color: Fx.accent.withValues(alpha: 0.25), blurRadius: 24)]
@@ -182,11 +192,7 @@ class ConnectBar extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 if (busy)
-                  const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2.4, color: Fx.accent),
-                  )
+                  SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: Fx.accent))
                 else if (on)
                   Container(
                     width: 16,
@@ -247,13 +253,10 @@ class GroupIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sym = leadingSymbol(name);
-    final fallback = Center(
-      child: Text(
-        sym,
-        style: TextStyle(fontSize: size * (hasFlag(name) ? 0.48 : 0.4), color: Fx.accent, fontWeight: FontWeight.w800),
-      ),
-    );
+    final cc = countryCode(name);
+    final fallback = cc != null
+        ? Flag(cc, size: size * 0.56)
+        : Icon(groupIconFor(name), size: size * 0.5, color: Fx.accent);
     final u = url;
     Widget child = fallback;
     if (u != null && u.startsWith('https://')) {
@@ -262,7 +265,7 @@ class GroupIcon extends StatelessWidget {
               u,
               width: size * 0.5,
               height: size * 0.5,
-              colorFilter: const ColorFilter.mode(Fx.accent, BlendMode.srcIn),
+              colorFilter: ColorFilter.mode(Fx.accent, BlendMode.srcIn),
               placeholderBuilder: (_) => fallback,
               errorBuilder: (_, _, _) => fallback,
             )
@@ -272,14 +275,102 @@ class GroupIcon extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: const Color(0xFF16323F),
+        color: Fx.accent.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(size * 0.3),
-        border: Border.all(color: const Color(0xFF1F4656)),
+        border: Border.all(color: Fx.accent.withValues(alpha: 0.18)),
       ),
       alignment: Alignment.center,
       child: child,
     );
   }
+}
+
+/// Код страны по флагу в начале названия: «🇩🇪 Германия» → de.
+String? countryCode(String name) {
+  final r = name.runes.take(2).toList();
+  if (r.length < 2 || !_isRegional(r[0]) || !_isRegional(r[1])) return null;
+  return String.fromCharCodes([r[0] - 0x1F1E6 + 0x61, r[1] - 0x1F1E6 + 0x61]);
+}
+
+/// Круглый флаг страны (SVG из набора circle-flags) вместо эмодзи.
+class Flag extends StatelessWidget {
+  const Flag(this.code, {super.key, this.size = 24, this.fallback});
+  final String code;
+  final double size;
+  final Widget? fallback;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: size,
+    child: SvgPicture.asset(
+      'assets/flags/$code.svg',
+      width: size,
+      height: size,
+      errorBuilder: (_, _, _) => fallback ?? Icon(Icons.public_rounded, size: size * 0.8, color: Fx.muted),
+    ),
+  );
+}
+
+/// Значок сервера: флаг, если он есть в названии, иначе нейтральная иконка.
+class ServerMark extends StatelessWidget {
+  const ServerMark({super.key, required this.name, this.size = 24, this.isGroup = false});
+  final String name;
+  final double size;
+  final bool isGroup;
+
+  @override
+  Widget build(BuildContext context) {
+    final cc = countryCode(name);
+    if (cc != null) return Flag(cc, size: size);
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(color: Fx.accent.withValues(alpha: 0.14), shape: BoxShape.circle),
+      alignment: Alignment.center,
+      child: Icon(isGroup ? Icons.auto_awesome_rounded : Icons.dns_rounded, size: size * 0.58, color: Fx.accent),
+    );
+  }
+}
+
+/// Название сервера: флаг рисуется SVG-кружком, а не эмодзи.
+class ServerLabel extends StatelessWidget {
+  const ServerLabel(this.name, {super.key, required this.style, this.flagSize = 14, this.maxLines = 1});
+  final String name;
+  final TextStyle style;
+  final double flagSize;
+  final int maxLines;
+
+  @override
+  Widget build(BuildContext context) {
+    final cc = countryCode(name);
+    final text = Text(withoutFlag(name), style: style, maxLines: maxLines, overflow: TextOverflow.ellipsis);
+    if (cc == null) return text;
+    return Row(
+      children: [
+        Flag(cc, size: flagSize),
+        SizedBox(width: flagSize * 0.4),
+        Flexible(child: text),
+      ],
+    );
+  }
+}
+
+/// Иконка группы по смыслу названия, если провайдер не задал свою.
+IconData groupIconFor(String name) {
+  final n = name.toLowerCase();
+  bool has(List<String> w) => w.any(n.contains);
+  if (has(['youtube', 'видео', 'video'])) return Icons.smart_display_rounded;
+  if (has(['telegram', 'телеграм', 'мессендж', 'whatsapp'])) return Icons.send_rounded;
+  if (has(['нейросет', ' ии', 'ai', 'gpt', 'openai', 'chatgpt'])) return Icons.psychology_rounded;
+  if (has(['игр', 'game', 'steam', 'магазин'])) return Icons.sports_esports_rounded;
+  if (has(['торрент', 'torrent', 'p2p'])) return Icons.downloading_rounded;
+  if (has(['росси', 'рф', 'russia', 'ru '])) return Icons.home_rounded;
+  if (has(['реклам', 'ads', 'блок', 'block'])) return Icons.block_rounded;
+  if (has(['стрим', 'music', 'музык', 'spotify', 'netflix'])) return Icons.headphones_rounded;
+  if (has(['соц', 'social', 'instagram', 'facebook', 'twitter', 'tiktok'])) return Icons.forum_rounded;
+  if (has(['прочи', 'остальн', 'other', 'final', 'match'])) return Icons.language_rounded;
+  if (has(['авто', 'auto', 'fallback', 'быстр'])) return Icons.auto_awesome_rounded;
+  return Icons.shield_rounded;
 }
 
 /// Флаг в начале названия («🇩🇪 Германия») или первая буква.

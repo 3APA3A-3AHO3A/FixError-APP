@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -9,6 +10,7 @@ import '../subscription.dart';
 import 'connections_page.dart';
 import 'controller.dart';
 import 'log_page.dart';
+import 'profiles_page.dart';
 import 'servers.dart';
 import 'split_page.dart';
 import 'theme.dart';
@@ -57,7 +59,7 @@ class _HomePageState extends State<HomePage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Icon(Icons.add_link_rounded, size: 40, color: Fx.accent),
+            Icon(Icons.add_link_rounded, size: 40, color: Fx.accent),
             const SizedBox(height: 12),
             Text(
               same ? 'Эта подписка уже добавлена' : 'Добавить подписку?',
@@ -66,7 +68,7 @@ class _HomePageState extends State<HomePage> {
             ),
             const SizedBox(height: 8),
             Text(
-              app.hasSubscription && !same ? 'Подписка от $host заменит текущую.' : 'Подписка от $host.',
+              app.hasSubscription && !same ? 'Подписка от $host появится в списке подписок.' : 'Подписка от $host.',
               textAlign: TextAlign.center,
               style: const TextStyle(color: Fx.muted),
             ),
@@ -82,7 +84,7 @@ class _HomePageState extends State<HomePage> {
     );
     if (ok != true) return;
     if (app.running) {
-      await app.setSubscription(url);
+      await app.addProfile(url);
     } else {
       await app.connect(url);
     }
@@ -112,77 +114,106 @@ class _HomePageState extends State<HomePage> {
         if (app.local == null && widget.app == null) {
           return const Scaffold(body: Center(child: CircularProgressIndicator()));
         }
-        if (!app.hasSubscription) return OnboardingPage(app: app);
-        final pages = [
-          HomeTab(app: app, onOpenServers: () => setState(() => _tab = 1)),
-          ServersTab(app: app),
-          SettingsTab(app: app),
-        ];
-        return Scaffold(
-          body: Stack(
-            children: [
-              SafeArea(
-                bottom: false,
-                child: IndexedStack(index: _tab, children: pages),
-              ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: IgnorePointer(
-                  child: Container(
-                    height: 170,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Fx.bg.withValues(alpha: 0), Fx.bg],
-                      ),
-                    ),
+        Fx.brand(app.policy.brandColor);
+        return Theme(data: Fx.theme(), child: _body(context));
+      },
+    );
+  }
+
+  Widget _body(BuildContext context) {
+    if (!app.hasSubscription) return OnboardingPage(app: app);
+    final withServers = app.shows('servers');
+    final withProfiles = app.shows('profiles');
+    final pages = [
+      HomeTab(
+        app: app,
+        onOpenServers: () => setState(() => _tab = 1),
+        onOpenProfiles: withProfiles ? () => setState(() => _tab = withServers ? 2 : 1) : null,
+      ),
+      if (withServers) ServersTab(app: app),
+      if (withProfiles) ProfilesTab(app: app),
+      SettingsTab(app: app),
+    ];
+    if (_tab >= pages.length) _tab = 0;
+    return Scaffold(
+      body: Stack(
+        children: [
+          SafeArea(
+            bottom: false,
+            child: IndexedStack(index: _tab, children: pages),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: IgnorePointer(
+              child: Container(
+                height: 170,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Fx.bg.withValues(alpha: 0), Fx.bg],
                   ),
                 ),
               ),
-              Positioned(
-                left: 20,
-                right: 20,
-                bottom: 16 + MediaQuery.of(context).padding.bottom,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (_tab == 0) ...[
-                      ConnectBar(state: app.power, timer: _timer(), onTap: app.busy ? null : app.toggle),
-                      const SizedBox(height: 14),
-                    ],
-                    PillNav(
-                      index: _tab,
-                      onTap: (i) => setState(() => _tab = i),
-                      items: const [
-                        (Icons.space_dashboard_rounded, 'Главная'),
-                        (Icons.public_rounded, 'Серверы'),
-                        (Icons.settings_rounded, 'Настройки'),
-                      ],
-                    ),
+            ),
+          ),
+          Positioned(
+            left: 20,
+            right: 20,
+            bottom: 16 + MediaQuery.of(context).padding.bottom,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_tab == 0) ...[
+                  ConnectBar(state: app.power, timer: _timer(), onTap: app.busy ? null : app.toggle),
+                  const SizedBox(height: 14),
+                ],
+                PillNav(
+                  index: _tab,
+                  onTap: (i) => setState(() => _tab = i),
+                  items: [
+                    (Icons.space_dashboard_rounded, 'Главная'),
+                    if (withServers) (Icons.public_rounded, 'Серверы'),
+                    if (withProfiles) (Icons.layers_rounded, 'Подписки'),
+                    (Icons.settings_rounded, 'Настройки'),
                   ],
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 }
 
 class _PageTitle extends StatelessWidget {
-  const _PageTitle(this.title, {this.actions = const []});
+  const _PageTitle(this.title, {this.actions = const [], this.logo});
   final String title;
   final List<Widget> actions;
+
+  /// Логотип провайдера (fixerror-brand-logo).
+  final String? logo;
 
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(4, 12, 0, 18),
     child: Row(
       children: [
+        if (logo != null) ...[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: SizedBox.square(
+              dimension: 36,
+              child: logo!.toLowerCase().endsWith('.svg')
+                  ? SvgPicture.network(logo!, errorBuilder: (_, _, _) => const SizedBox())
+                  : Image.network(logo!, errorBuilder: (_, _, _) => const SizedBox()),
+            ),
+          ),
+          const SizedBox(width: 12),
+        ],
         Expanded(
           child: Text(title, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -0.4)),
         ),
@@ -195,9 +226,10 @@ class _PageTitle extends StatelessWidget {
 // ───────────────────────────── Главная ─────────────────────────────
 
 class HomeTab extends StatelessWidget {
-  const HomeTab({super.key, required this.app, required this.onOpenServers});
+  const HomeTab({super.key, required this.app, required this.onOpenServers, this.onOpenProfiles});
   final AppController app;
   final VoidCallback onOpenServers;
+  final VoidCallback? onOpenProfiles;
 
   @override
   Widget build(BuildContext context) {
@@ -207,28 +239,26 @@ class HomeTab extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 190),
       children: [
         _PageTitle(
-          'FixError',
+          app.policy.brandName ?? 'FixError',
+          logo: app.policy.brandLogo,
           actions: [
-            RoundIcon(
-              icon: Icons.receipt_long_rounded,
-              tooltip: 'Журнал',
-              size: 44,
-              onTap: app.logPath == null
-                  ? null
-                  : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => LogPage(path: app.logPath!))),
-            ),
+            if (app.shows('log'))
+              RoundIcon(
+                icon: Icons.receipt_long_rounded,
+                tooltip: 'Журнал',
+                size: 44,
+                onTap: app.logPath == null
+                    ? null
+                    : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => LogPage(path: app.logPath!))),
+              ),
           ],
         ),
-        if (info != null) ...[_SubscriptionCard(app: app, info: info), const SizedBox(height: 12)],
-        _ServerCard(app: app, onTap: onOpenServers),
-        if (announce.isNotEmpty) ...[
+        if (info != null) ...[
+          _SubscriptionCard(app: app, info: info, onOpenProfiles: onOpenProfiles),
           const SizedBox(height: 12),
-          Section(
-            icon: Icons.info_outline_rounded,
-            title: 'Объявление',
-            child: Text(announce, style: const TextStyle(fontSize: 14.5, height: 1.45)),
-          ),
         ],
+        _ServerCard(app: app, onTap: app.shows('servers') ? onOpenServers : null),
+        if (announce.isNotEmpty) ...[const SizedBox(height: 12), _AnnounceCard(app: app, text: announce)],
         const SizedBox(height: 12),
         Section(
           icon: Icons.speed_rounded,
@@ -262,10 +292,83 @@ class HomeTab extends StatelessWidget {
   }
 }
 
+/// Обновить подписку: крутится, пока идёт обновление.
+class _RefreshButton extends StatelessWidget {
+  const _RefreshButton({required this.app});
+  final AppController app;
+
+  @override
+  Widget build(BuildContext context) => app.refreshing
+      ? Container(
+          width: 36,
+          height: 36,
+          padding: const EdgeInsets.all(9),
+          decoration: const BoxDecoration(color: Fx.surfaceHi, shape: BoxShape.circle),
+          child: CircularProgressIndicator(strokeWidth: 2, color: Fx.accent),
+        )
+      : RoundIcon(icon: Icons.refresh_rounded, tooltip: 'Обновить подписку', onTap: app.busy ? null : app.refresh);
+}
+
+/// Объявление провайдера: цвет и кнопка задаются заголовками
+/// fixerror-announce-color и fixerror-announce-button-*.
+class _AnnounceCard extends StatelessWidget {
+  const _AnnounceCard({required this.app, required this.text});
+  final AppController app;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = app.policy;
+    final (Color color, IconData icon) = switch (p.announceColor) {
+      'success' => (Fx.good, Icons.check_circle_outline_rounded),
+      'warning' => (Fx.warn, Icons.warning_amber_rounded),
+      'danger' => (Fx.bad, Icons.error_outline_rounded),
+      _ => (Fx.accent, Icons.campaign_outlined),
+    };
+    final url = p.announceButtonUrl;
+    return Container(
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(color.withValues(alpha: 0.08), Fx.surface),
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: color.withValues(alpha: 0.28)),
+      ),
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 18, color: color),
+              const SizedBox(width: 8),
+              const Text('Объявление', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(text, style: const TextStyle(fontSize: 14.5, height: 1.45)),
+          if (url != null) ...[
+            const SizedBox(height: 14),
+            FilledButton.tonal(
+              style: FilledButton.styleFrom(
+                backgroundColor: color.withValues(alpha: 0.16),
+                foregroundColor: color,
+                minimumSize: const Size.fromHeight(44),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+              onPressed: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+              child: Text(p.announceButtonText ?? 'Подробнее'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _SubscriptionCard extends StatelessWidget {
-  const _SubscriptionCard({required this.app, required this.info});
+  const _SubscriptionCard({required this.app, required this.info, this.onOpenProfiles});
   final AppController app;
   final SubscriptionInfo info;
+  final VoidCallback? onOpenProfiles;
 
   @override
   Widget build(BuildContext context) {
@@ -273,6 +376,7 @@ class _SubscriptionCard extends StatelessWidget {
     final left = exp == null ? null : (exp.difference(DateTime.now().toUtc()).inHours / 24).ceil();
     final share = info.total > 0 ? (info.used / info.total).clamp(0.0, 1.0) : null;
     final remain = info.total > 0 ? (info.total - info.used).clamp(0, info.total) : null;
+    final renew = app.policy.renewUrl;
     final daysColor = left == null ? Fx.good : (left <= 3 ? Fx.bad : (left <= 7 ? Fx.warn : Fx.text));
     return Section(
       icon: Icons.badge_outlined,
@@ -286,11 +390,11 @@ class _SubscriptionCard extends StatelessWidget {
           ),
           const SizedBox(width: 8),
         ],
-        RoundIcon(
-          icon: Icons.refresh_rounded,
-          tooltip: 'Обновить',
-          onTap: app.busy || app.refreshing ? null : app.refresh,
-        ),
+        _RefreshButton(app: app),
+        if (onOpenProfiles != null) ...[
+          const SizedBox(width: 8),
+          RoundIcon(icon: Icons.layers_rounded, tooltip: 'Все подписки', onTap: onOpenProfiles),
+        ],
       ],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -346,6 +450,14 @@ class _SubscriptionCard extends StatelessWidget {
               color: (share ?? 0) > 0.9 ? Fx.bad : Fx.primary,
             ),
           ),
+          if (renew != null && ((left != null && left <= 7) || (share ?? 0) > 0.9)) ...[
+            const SizedBox(height: 14),
+            FilledButton(
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46)),
+              onPressed: () => launchUrl(Uri.parse(renew), mode: LaunchMode.externalApplication),
+              child: const Text('Продлить подписку'),
+            ),
+          ],
         ],
       ),
     );
@@ -355,7 +467,7 @@ class _SubscriptionCard extends StatelessWidget {
 class _ServerCard extends StatelessWidget {
   const _ServerCard({required this.app, required this.onTap});
   final AppController app;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -377,7 +489,7 @@ class _ServerCard extends StatelessWidget {
       icon: Icons.public_rounded,
       title: g?.name ?? 'Сервер',
       onTap: onTap,
-      actions: const [Icon(Icons.chevron_right_rounded, color: Fx.muted)],
+      actions: [if (onTap != null) const Icon(Icons.chevron_right_rounded, color: Fx.muted)],
       child: Row(
         children: [
           Container(
@@ -385,9 +497,7 @@ class _ServerCard extends StatelessWidget {
             height: 48,
             decoration: BoxDecoration(color: Fx.surfaceHi, borderRadius: BorderRadius.circular(16)),
             alignment: Alignment.center,
-            child: hasFlag(flagFrom)
-                ? Text(leadingSymbol(flagFrom), style: const TextStyle(fontSize: 26))
-                : const Icon(Icons.auto_awesome_rounded, color: Fx.accent),
+            child: ServerMark(name: flagFrom, size: 30, isGroup: true),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -395,17 +505,15 @@ class _ServerCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  title,
+                  withoutFlag(title),
                   style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
                 if (sub.isNotEmpty)
-                  Text(
+                  ServerLabel(
                     sub,
                     style: const TextStyle(color: Fx.muted, fontSize: 13, fontWeight: FontWeight.w600),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                   ),
               ],
             ),
@@ -561,69 +669,102 @@ class SettingsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final info = app.info;
+    final p = app.policy;
+    void open(Widget page) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+    final account = [
+      if (app.shows('subscription'))
+        _Item(
+          Icons.link_rounded,
+          'Подписка',
+          value: _hostOf(app.subscriptionUrl),
+          locked: !app.can('subscription'),
+          onTap: app.can('subscription') ? () => _editSubscription(context) : null,
+        ),
+      _Item(
+        Icons.refresh_rounded,
+        'Обновить подписку',
+        value: app.refreshing ? 'обновляем…' : _ago(info?.updatedAt),
+        onTap: app.busy || app.refreshing ? null : app.refresh,
+      ),
+      if (p.renewUrl != null)
+        _Item(
+          Icons.workspace_premium_outlined,
+          'Продлить подписку',
+          onTap: () => launchUrl(Uri.parse(p.renewUrl!), mode: LaunchMode.externalApplication),
+        ),
+      if (info?.webPage != null)
+        _Item(
+          Icons.account_circle_outlined,
+          'Личный кабинет',
+          onTap: () => launchUrl(Uri.parse(info!.webPage!), mode: LaunchMode.externalApplication),
+        ),
+      if (info?.supportUrl != null)
+        _Item(
+          Icons.headset_mic_rounded,
+          'Поддержка провайдера',
+          onTap: () => launchUrl(Uri.parse(info!.supportUrl!), mode: LaunchMode.externalApplication),
+        ),
+    ];
+    final connection = [
+      _Item(
+        Icons.bolt_rounded,
+        'Подключаться при запуске',
+        locked: !app.can('auto-connect'),
+        trailing: Switch(value: app.autoConnect, onChanged: app.can('auto-connect') ? app.setAutoConnect : null),
+      ),
+      if (app.shows('update'))
+        _Item(
+          Icons.update_rounded,
+          'Автообновление',
+          value: _hoursLabel(app.updateHours),
+          locked: !app.can('update'),
+          onTap: app.can('update') ? () => _pickHours(context) : null,
+        ),
+      if (app.shows('split'))
+        _Item(
+          Icons.call_split_rounded,
+          'Раздельное туннелирование',
+          value: _splitLabel(app.split),
+          locked: !app.can('split'),
+          onTap: app.local == null ? null : () => open(SplitPage(app: app)),
+        ),
+      if (app.shows('connections'))
+        _Item(
+          Icons.swap_vert_rounded,
+          'Соединения',
+          value: app.running ? null : 'VPN выключен',
+          onTap: app.running ? () => open(ConnectionsPage(app: app)) : null,
+        ),
+    ];
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
       children: [
         const _PageTitle('Настройки'),
-        _Group(
-          children: [
-            _Item(
-              Icons.link_rounded,
-              'Подписка',
-              value: _hostOf(app.subscriptionUrl),
-              onTap: () => _editSubscription(context),
-            ),
-            _Item(
-              Icons.refresh_rounded,
-              'Обновить подписку',
-              value: app.refreshing ? 'обновляем…' : _ago(info?.updatedAt),
-              onTap: app.busy || app.refreshing ? null : app.refresh,
-            ),
-            if (info?.webPage != null)
-              _Item(
-                Icons.account_circle_outlined,
-                'Личный кабинет',
-                onTap: () => launchUrl(Uri.parse(info!.webPage!), mode: LaunchMode.externalApplication),
-              ),
-            if (info?.supportUrl != null)
-              _Item(
-                Icons.headset_mic_rounded,
-                'Поддержка провайдера',
-                onTap: () => launchUrl(Uri.parse(info!.supportUrl!), mode: LaunchMode.externalApplication),
-              ),
-          ],
-        ),
+        _Group(children: account),
         const _Caption('Подключение'),
-        _Group(
-          children: [
-            _Item(
-              Icons.call_split_rounded,
-              'Раздельное туннелирование',
-              value: _splitLabel(app.local?.split),
-              onTap: app.local == null
-                  ? null
-                  : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SplitPage(app: app))),
+        _Group(children: connection),
+        if (p.lock.isNotEmpty)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: Row(
+              children: [
+                Icon(Icons.lock_outline_rounded, size: 14, color: Fx.muted),
+                SizedBox(width: 6),
+                Expanded(
+                  child: Text('Часть настроек задал провайдер', style: TextStyle(color: Fx.muted, fontSize: 12.5)),
+                ),
+              ],
             ),
-            _Item(
-              Icons.swap_vert_rounded,
-              'Соединения',
-              value: app.running ? null : 'VPN выключен',
-              onTap: app.running
-                  ? () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ConnectionsPage(app: app)))
-                  : null,
-            ),
-          ],
-        ),
+          ),
         const _Caption('Другое'),
         _Group(
           children: [
-            _Item(
-              Icons.receipt_long_rounded,
-              'Журнал ядра',
-              onTap: app.logPath == null
-                  ? null
-                  : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => LogPage(path: app.logPath!))),
-            ),
+            if (app.shows('log'))
+              _Item(
+                Icons.receipt_long_rounded,
+                'Журнал ядра',
+                onTap: app.logPath == null ? null : () => open(LogPage(path: app.logPath!)),
+              ),
             _Item(
               Icons.info_outline_rounded,
               'О программе',
@@ -639,6 +780,32 @@ class SettingsTab extends StatelessWidget {
         ),
       ],
     );
+  }
+
+  static String _hoursLabel(int h) => h <= 0 ? 'Выкл.' : (h % 24 == 0 ? 'раз в ${h ~/ 24} сут' : 'раз в $h ч');
+
+  Future<void> _pickHours(BuildContext context) async {
+    final v = await showModalBottomSheet<int>(
+      context: context,
+      useSafeArea: true,
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text('Обновлять подписку', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+          ),
+          for (final h in const [1, 3, 6, 12, 24, 0])
+            ListTile(
+              title: Text(_hoursLabel(h)),
+              trailing: h == app.updateHours ? Icon(Icons.check_rounded, color: Fx.accent) : null,
+              onTap: () => Navigator.pop(ctx, h),
+            ),
+          const SizedBox(height: 12),
+        ],
+      ),
+    );
+    if (v != null) app.setUpdateHours(v);
   }
 
   static String? _splitLabel(SplitTunnel? s) {
@@ -721,16 +888,21 @@ class _Group extends StatelessWidget {
 }
 
 class _Item extends StatelessWidget {
-  const _Item(this.icon, this.title, {this.value, this.onTap});
+  const _Item(this.icon, this.title, {this.value, this.onTap, this.locked = false, this.trailing});
   final IconData icon;
   final String title;
   final String? value;
   final VoidCallback? onTap;
+
+  /// Провайдер запретил менять: вместо стрелки замок.
+  final bool locked;
+  final Widget? trailing;
+
   @override
   Widget build(BuildContext context) => InkWell(
     onTap: onTap,
     child: Padding(
-      padding: const EdgeInsets.fromLTRB(18, 17, 14, 17),
+      padding: EdgeInsets.fromLTRB(18, trailing == null ? 17 : 8, 14, trailing == null ? 17 : 8),
       child: Row(
         children: [
           Icon(icon, size: 21, color: Fx.muted),
@@ -749,7 +921,15 @@ class _Item extends StatelessWidget {
               ),
             ),
           const SizedBox(width: 6),
-          const Icon(Icons.chevron_right_rounded, color: Fx.muted),
+          if (trailing != null) ...[
+            if (locked) const Icon(Icons.lock_outline_rounded, color: Fx.muted, size: 16),
+            trailing!,
+          ] else
+            Icon(
+              locked ? Icons.lock_outline_rounded : Icons.chevron_right_rounded,
+              color: Fx.muted,
+              size: locked ? 18 : 24,
+            ),
         ],
       ),
     ),
@@ -821,7 +1001,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 prefixIcon: const Icon(Icons.link_rounded, color: Fx.muted),
                 suffixIcon: IconButton(
                   tooltip: 'Вставить',
-                  icon: const Icon(Icons.content_paste_rounded, color: Fx.accent),
+                  icon: Icon(Icons.content_paste_rounded, color: Fx.accent),
                   onPressed: _paste,
                 ),
               ),

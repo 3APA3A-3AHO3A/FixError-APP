@@ -47,6 +47,13 @@ class CoreChannel {
   }
 }
 
+class StoredProfile {
+  const StoredProfile(this.id, this.url, this.info);
+  final String id;
+  final String url;
+  final Map<String, Object?>? info;
+}
+
 class AppEntry {
   const AppEntry(this.package, this.label, this.system);
   final String package;
@@ -87,48 +94,163 @@ class LocalState {
   /// Идентификатор устройства для лимита устройств у провайдера (x-hwid).
   String get hwid => _read('hwid', () => _hex(16));
   String get secret => _read('secret', () => _hex(24));
-  String? get subscriptionUrl {
-    final f = File('$home/subscription-url');
-    return f.existsSync() ? f.readAsStringSync().trim() : null;
-  }
+  // ───────── Профили (подписки) ─────────
+  // profiles.json: {"active": id, "items": [{"id", "url", "info"}]}.
+  // Сведения о подписке (название, трафик, срок) хранятся, чтобы показывать
+  // их и без сети.
 
-  set subscriptionUrl(String? v) => File('$home/subscription-url').writeAsStringSync(v ?? '');
+  File get _profilesFile => File('$home/profiles.json');
 
-  /// Последние сведения о подписке (название, трафик, срок), чтобы показывать
-  /// их и после перезапуска приложения.
-  Map<String, Object?>? get subscriptionInfo {
-    final f = File('$home/subscription-info.json');
-    if (!f.existsSync()) return null;
+  Map<String, Object?> _loadProfiles() {
     try {
-      return Map<String, Object?>.from(jsonDecode(f.readAsStringSync()) as Map);
-    } on FormatException {
-      return null;
+      if (_profilesFile.existsSync()) {
+        return Map<String, Object?>.from(jsonDecode(_profilesFile.readAsStringSync()) as Map);
+      }
+    } on Exception {
+      // испорчен — начнём заново ниже
     }
+    // Переход со старой версии: одна подписка в subscription-url.
+    final old = File('$home/subscription-url');
+    final url = old.existsSync() ? old.readAsStringSync().trim() : '';
+    if (url.isEmpty) return {'active': null, 'items': <Object?>[]};
+    Object? info;
+    try {
+      info = jsonDecode(File('$home/subscription-info.json').readAsStringSync());
+    } on Exception {
+      info = null;
+    }
+    final id = _hex(4);
+    final m = {
+      'active': id,
+      'items': [
+        {'id': id, 'url': url, 'info': info},
+      ],
+    };
+    _profilesFile.writeAsStringSync(jsonEncode(m));
+    return m;
   }
 
-  set subscriptionInfo(Map<String, Object?>? v) =>
-      File('$home/subscription-info.json').writeAsStringSync(jsonEncode(v));
+  void _saveProfiles(Map<String, Object?> m) => _profilesFile.writeAsStringSync(jsonEncode(m));
 
-  /// Раздельное туннелирование; файл читает и VPN-служба при подключении.
-  SplitTunnel get split {
+  List<StoredProfile> get profiles => [
+    for (final e in (_loadProfiles()['items'] as List? ?? const []))
+      StoredProfile(
+        (e as Map)['id'] as String,
+        e['url'] as String,
+        e['info'] is Map ? Map<String, Object?>.from(e['info'] as Map) : null,
+      ),
+  ];
+
+  String? get activeId {
+    final m = _loadProfiles();
+    final id = m['active'] as String?;
+    final items = (m['items'] as List? ?? const []).cast<Map>();
+    if (items.any((e) => e['id'] == id)) return id;
+    return items.isEmpty ? null : items.first['id'] as String;
+  }
+
+  set activeId(String? id) => _saveProfiles({..._loadProfiles(), 'active': id});
+
+  StoredProfile? get active {
+    final id = activeId;
+    for (final p in profiles) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
+
+  /// Добавить подписку (или найти такую же) и вернуть её id.
+  String addProfile(String url) {
+    final m = _loadProfiles();
+    final items = [...(m['items'] as List? ?? const [])];
+    for (final e in items) {
+      if ((e as Map)['url'] == url) return e['id'] as String;
+    }
+    final id = _hex(4);
+    items.add({'id': id, 'url': url, 'info': null});
+    _saveProfiles({...m, 'items': items});
+    return id;
+  }
+
+  void _updateProfile(String id, Map<String, Object?> Function(Map<String, Object?>) f) {
+    final m = _loadProfiles();
+    final items = [
+      for (final e in (m['items'] as List? ?? const [])) (e as Map)['id'] == id ? f(Map<String, Object?>.from(e)) : e,
+    ];
+    _saveProfiles({...m, 'items': items});
+  }
+
+  void setProfileUrl(String id, String url) => _updateProfile(id, (e) => {...e, 'url': url});
+  void setProfileInfo(String id, Map<String, Object?> info) => _updateProfile(id, (e) => {...e, 'info': info});
+
+  void removeProfile(String id) {
+    final m = _loadProfiles();
+    final items = [
+      for (final e in (m['items'] as List? ?? const []))
+        if ((e as Map)['id'] != id) e,
+    ];
+    final active = m['active'] == id ? (items.isEmpty ? null : items.first['id']) : m['active'];
+    _saveProfiles({'active': active, 'items': items});
+    final f = File(profileConfig(id));
+    if (f.existsSync()) f.deleteSync();
+  }
+
+  /// Последний полученный конфиг подписки.
+  String profileConfig(String id) {
+    Directory('$home/profiles').createSync(recursive: true);
+    return '$home/profiles/$id.yaml';
+  }
+
+  String? get subscriptionUrl => active?.url;
+  Map<String, Object?>? get subscriptionInfo => active?.info;
+
+  SplitTunnel? _readSplit(String name) {
     try {
-      final j = jsonDecode(File('$home/split.json').readAsStringSync()) as Map;
+      final f = File('$home/$name');
+      if (!f.existsSync()) return null;
+      final j = jsonDecode(f.readAsStringSync()) as Map;
       return SplitTunnel(j['mode'] as String? ?? 'off', {
         for (final a in (j['apps'] as List? ?? const [])) a as String,
       });
     } on Exception {
-      return const SplitTunnel('off', {});
+      return null;
     }
   }
 
-  set split(SplitTunnel v) => File('$home/split.json').writeAsStringSync(jsonEncode(v.toJson()));
+  /// Выбор пользователя (null — не менял, действует настройка провайдера).
+  SplitTunnel? get userSplit => _readSplit('split-user.json');
+  set userSplit(SplitTunnel? v) {
+    final f = File('$home/split-user.json');
+    if (v == null) {
+      if (f.existsSync()) f.deleteSync();
+    } else {
+      f.writeAsStringSync(jsonEncode(v.toJson()));
+    }
+  }
+
+  /// Действующее разделение: этот файл читает VPN-служба при подключении.
+  set effectiveSplit(SplitTunnel v) => File('$home/split.json').writeAsStringSync(jsonEncode(v.toJson()));
+
+  /// Прочие настройки пользователя: autoConnect, updateHours.
+  Map<String, Object?> get prefs {
+    try {
+      return Map<String, Object?>.from(jsonDecode(File('$home/prefs.json').readAsStringSync()) as Map);
+    } on Exception {
+      return {};
+    }
+  }
+
+  set prefs(Map<String, Object?> v) => File('$home/prefs.json').writeAsStringSync(jsonEncode(v));
 }
 
 /// REST API ядра (external-controller) на 127.0.0.1.
 class CoreApi {
-  CoreApi(this.port, this.secret);
+  CoreApi(this.port, this.secret, {String? testUrl}) : testUrl = testUrl ?? _testUrl;
   final int port;
   final String secret;
+
+  /// Адрес проверки задержки (провайдер может задать свой).
+  final String testUrl;
 
   Uri _u(String path) => Uri.parse('http://127.0.0.1:$port$path');
   Map<String, String> get _h => {'Authorization': 'Bearer $secret'};
@@ -155,7 +277,7 @@ class CoreApi {
         .get(
           _u(
             '/group/${Uri.encodeComponent(group)}/delay'
-            '?url=${Uri.encodeQueryComponent(_testUrl)}&timeout=5000',
+            '?url=${Uri.encodeQueryComponent(testUrl)}&timeout=5000',
           ),
           headers: _h,
         )
@@ -217,7 +339,7 @@ class CoreApi {
         .get(
           _u(
             '/proxies/${Uri.encodeComponent(proxy)}/delay'
-            '?url=${Uri.encodeQueryComponent(_testUrl)}&timeout=5000',
+            '?url=${Uri.encodeQueryComponent(testUrl)}&timeout=5000',
           ),
           headers: _h,
         )

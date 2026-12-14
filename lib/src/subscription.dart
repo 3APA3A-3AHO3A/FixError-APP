@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:yaml/yaml.dart';
 
+import 'policy.dart';
+
 /// Версия ядра, которую приложение называет провайдеру в User-Agent.
 const coreVersion = '1.19.34';
 const appVersion = '0.1.0';
@@ -25,6 +27,7 @@ class SubscriptionInfo {
     this.updateHours,
     this.webPage,
     this.updatedAt,
+    this.policy = const ProviderPolicy(),
   });
 
   final String? title;
@@ -44,6 +47,9 @@ class SubscriptionInfo {
   /// Когда подписка была получена.
   final DateTime? updatedAt;
 
+  /// Настройки и запреты провайдера (заголовки fixerror-*).
+  final ProviderPolicy policy;
+
   int get used => upload + download;
 
   Map<String, Object?> toJson() => {
@@ -57,6 +63,7 @@ class SubscriptionInfo {
     'updateHours': updateHours,
     'webPage': webPage,
     'updatedAt': updatedAt?.millisecondsSinceEpoch,
+    'policy': policy.toJson(),
   };
 
   factory SubscriptionInfo.fromJson(Map j) => SubscriptionInfo(
@@ -70,6 +77,8 @@ class SubscriptionInfo {
     updateHours: (j['updateHours'] as num?)?.toInt(),
     webPage: j['webPage'] as String?,
     updatedAt: j['updatedAt'] == null ? null : DateTime.fromMillisecondsSinceEpoch((j['updatedAt'] as num).toInt()),
+
+    policy: j['policy'] is Map ? ProviderPolicy.fromJson(j['policy'] as Map) : const ProviderPolicy(),
   );
 
   factory SubscriptionInfo.fromHeaders(Map<String, String> headers) {
@@ -98,6 +107,7 @@ class SubscriptionInfo {
       updateHours: int.tryParse(headers['profile-update-interval']?.trim() ?? ''),
       webPage: h('profile-web-page-url'),
       updatedAt: DateTime.now(),
+      policy: ProviderPolicy.fromHeaders(headers, decodeHeaderValue),
     );
   }
 }

@@ -61,6 +61,7 @@ flutter:
 
   assets:
     - assets/fonts/OFL.txt
+    - assets/flags/
 
   fonts:
     - family: Manrope

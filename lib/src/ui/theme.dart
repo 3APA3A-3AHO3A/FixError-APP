@@ -7,18 +7,35 @@ abstract final class Fx {
   static const surface = Color(0xFF1A1D24);
   static const surfaceHi = Color(0xFF242832);
   static const line = Color(0xFF2E333E);
-  static const primary = Color(0xFF2F8CFF);
-  static const accent = Color(0xFF3FC6FF);
+  static const _primary = Color(0xFF2F8CFF);
+  static const _accent = Color(0xFF3FC6FF);
+
+  /// Цвета акцента: свои у FixError, провайдер может задать свой
+  /// (заголовок fixerror-brand-color).
+  static Color primary = _primary;
+  static Color accent = _accent;
+
+  /// Применить цвет провайдера (null — вернуть цвета FixError).
+  /// Возвращает true, если цвет изменился.
+  static bool brand(Color? c) {
+    final p = c ?? _primary;
+    final a = c == null ? _accent : Color.lerp(c, Colors.white, 0.25)!;
+    if (p == primary && a == accent) return false;
+    primary = p;
+    accent = a;
+    return true;
+  }
+
   static const good = Color(0xFF34D399);
   static const warn = Color(0xFFFBBF24);
   static const bad = Color(0xFFF87171);
   static const text = Color(0xFFF1F4FA);
   static const muted = Color(0xFF9AA3B5);
 
-  static const connected = LinearGradient(
+  static LinearGradient get connected => LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFF2F6BFF), accent],
+    colors: [Color.lerp(primary, const Color(0xFF2F3BFF), 0.35)!, accent],
   );
 
   static ThemeData theme() {
