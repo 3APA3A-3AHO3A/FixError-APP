@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Скачивает ядро из релиза FixError-releases и кладёт его в jniLibs как
+# Скачивает ядро из релиза FixError-core и кладёт его в jniLibs как
 # libprizrak.so. Проверяет контрольные суммы из релиза и, если есть,
 # закреплённые в tool/core.sha256.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck disable=SC1091
 source <(grep -E '^[A-Z_]+=' "$root/tool/core.env")
-base="https://github.com/3APA3A-3AHO3A/FixError-releases/releases/download/${CORE_RELEASE}"
+base="https://github.com/3APA3A-3AHO3A/FixError-core/releases/download/${CORE_RELEASE}"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
