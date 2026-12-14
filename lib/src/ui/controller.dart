@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../core.dart';
+import '../offline.dart';
 import '../policy.dart';
 import '../subscription.dart';
 
@@ -19,6 +20,13 @@ class AppController extends ChangeNotifier {
   DateTime? since;
   bool busy = false;
   Map<String, ProxyNode> proxies = const {};
+
+  /// Свежие замеры пинга по нажатию: имя → мс (null — недоступен).
+  final Map<String, int?> pings = {};
+
+  /// Что сейчас измеряется.
+  final Set<String> pinging = {};
+  OfflineConfig? _offline;
   ({int up, int down}) speed = (up: 0, down: 0);
   int sessionUp = 0;
   int sessionDown = 0;
@@ -116,6 +124,7 @@ class AppController extends ChangeNotifier {
     logPath = p.log;
     final saved = local!.subscriptionInfo; // заодно переносит старую подписку в профили
     if (saved != null) info = SubscriptionInfo.fromJson(saved);
+    _loadOffline();
     notifyListeners();
     CoreChannel.onLink(_onLink);
     final first = await CoreChannel.takeLink();
@@ -140,12 +149,19 @@ class AppController extends ChangeNotifier {
     state = s.state;
     since = s.since;
     if (running) {
-      if (!wasRunning || proxies.isEmpty || _tick++ % 10 == 0) loadProxies();
+      if (!wasRunning) {
+        proxies = const {};
+        pings.clear();
+        unawaited(_applySelections());
+      } else if (proxies.isEmpty || _tick++ % 10 == 0) {
+        loadProxies();
+      }
       if (_trafficSub == null) _watchTraffic();
-    } else if (wasRunning || proxies.isNotEmpty) {
+    } else if (wasRunning) {
       _trafficSub?.cancel();
       _trafficSub = null;
-      proxies = const {};
+      pings.clear();
+      _loadOffline();
       speed = (up: 0, down: 0);
     }
     if (s.state.startsWith('error')) _fail(s.state.substring(6).trim());
@@ -241,6 +257,7 @@ class AppController extends ChangeNotifier {
     final config = buildCoreConfig(sub.body, controllerPort: controllerPort, secret: l.secret);
     File(l.profileConfig(p.id)).writeAsStringSync(sub.body);
     l.setProfileInfo(p.id, sub.info.toJson());
+    if (!running && p.id == l.activeId) _loadOffline();
     if (!apply) return;
     final path = '${l.home}/config.yaml';
     File(path).writeAsStringSync(config);
@@ -300,7 +317,7 @@ class AppController extends ChangeNotifier {
     l.activeId = id;
     final p = l.active!;
     info = p.info == null ? null : SubscriptionInfo.fromJson(p.info!);
-    proxies = const {};
+    _loadOffline();
     notifyListeners();
     final cached = File(l.profileConfig(id));
     if (cached.existsSync() && running) {
@@ -353,10 +370,11 @@ class AppController extends ChangeNotifier {
     final wasActive = id == l.activeId;
     if (wasActive && (running || state == 'starting')) await CoreChannel.stop();
     l.removeProfile(id);
+    Selections(l.home).remove(id);
     if (wasActive) {
       final p = l.active;
       info = p?.info == null ? null : SubscriptionInfo.fromJson(p!.info!);
-      proxies = const {};
+      _loadOffline();
     }
     notifyListeners();
   }
@@ -454,10 +472,129 @@ class AppController extends ChangeNotifier {
     await refresh();
   }
 
+  /// Выбрать вариант в группе. Без VPN выбор запоминается и применяется
+  /// при подключении.
   Future<void> select(String group, String name) async {
-    if (!can('servers')) return;
-    await api?.select(group, name);
-    await loadProxies();
+    final l = local;
+    if (!can('servers') || l == null) return;
+    final id = l.activeId;
+    if (id != null) Selections(l.home).save(id, group, name);
+    if (running) {
+      await api?.select(group, name);
+      await loadProxies();
+    } else {
+      _loadOffline();
+      notifyListeners();
+    }
+  }
+
+  /// Группы и серверы из сохранённого конфига активной подписки (VPN выключен).
+  void _loadOffline() {
+    final l = local;
+    final id = l?.activeId;
+    _offline = null;
+    proxies = const {};
+    if (l == null || id == null) return;
+    try {
+      final f = File(l.profileConfig(id));
+      if (!f.existsSync()) return;
+      _offline = OfflineConfig.parse(f.readAsStringSync(), selected: Selections(l.home).read(id));
+      proxies = _offline!.proxies;
+    } on Object {
+      // повреждённый конфиг: серверы появятся после обновления подписки
+    }
+  }
+
+  /// После запуска ядра: выбрать серверы, отмеченные до подключения.
+  Future<void> _applySelections() async {
+    final l = local;
+    final id = l?.activeId;
+    for (var i = 0; i < 20 && running && proxies.isEmpty; i++) {
+      await loadProxies();
+      if (proxies.isEmpty) await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+    final a = api;
+    if (l == null || id == null || a == null || !can('servers')) return;
+    var changed = false;
+    for (final e in Selections(l.home).read(id).entries) {
+      final g = proxies[e.key];
+      if (g == null || !g.isSelector || !g.all.contains(e.value) || g.now == e.value) continue;
+      try {
+        await a.select(e.key, e.value);
+        changed = true;
+      } on Exception {
+        // группа могла исчезнуть из новой версии подписки
+      }
+    }
+    if (changed) await loadProxies();
+  }
+
+  /// Пинг варианта: свежий замер, иначе последний от ядра. У группы — пинг
+  /// её текущего сервера.
+  int? delay(String name) {
+    if (pings.containsKey(name)) return pings[name];
+    final path = resolvePath(proxies, name);
+    if (path.isNotEmpty && pings.containsKey(path.last)) return pings[path.last];
+    return delayOf(proxies, name);
+  }
+
+  bool isPinging(String name) {
+    if (pinging.contains(name)) return true;
+    final path = resolvePath(proxies, name);
+    return path.isNotEmpty && pinging.contains(path.last);
+  }
+
+  /// Перемерить пинг одного варианта. С VPN — через ядро (адрес проверки
+  /// задаёт провайдер), без VPN — временем TCP-соединения с сервером.
+  Future<void> ping(String name) async {
+    if (pinging.contains(name)) return;
+    pinging.add(name);
+    notifyListeners();
+    try {
+      pings[name] = await _measure(name);
+    } finally {
+      pinging.remove(name);
+      notifyListeners();
+    }
+  }
+
+  Future<int?> _measure(String name) async {
+    if (running) {
+      try {
+        final d = await api!.delay(name);
+        return d == null || d <= 0 ? null : d;
+      } on Exception {
+        return null;
+      }
+    }
+    final path = resolvePath(proxies, name);
+    final e = _offline?.endpoints[path.isEmpty ? name : path.last];
+    if (e == null) return null;
+    return OfflineConfig.tcpPing(e.host, e.port);
+  }
+
+  /// Перемерить пинг всех вариантов группы.
+  Future<void> pingGroup(String group) async {
+    final g = proxies[group];
+    if (g == null || g.all.isEmpty) return;
+    if (!running) {
+      await Future.wait([for (final m in g.all) ping(m)]);
+      return;
+    }
+    pinging.addAll(g.all);
+    notifyListeners();
+    try {
+      final d = await api!.groupDelay(group);
+      for (final m in g.all) {
+        final v = d[m];
+        pings[m] = v == null || v <= 0 ? null : v;
+      }
+    } on Exception {
+      // оставим прежние значения
+    } finally {
+      pinging.removeAll(g.all);
+      notifyListeners();
+    }
   }
 
   /// Главная группа выбора сервера: первая видимая в шаблоне.

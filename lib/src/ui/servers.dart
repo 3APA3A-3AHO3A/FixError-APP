@@ -19,27 +19,10 @@ class GroupCard extends StatefulWidget {
 
 class GroupCardState extends State<GroupCard> {
   late bool open = widget.initiallyOpen;
-  Map<String, int> _delays = {};
-  bool _testing = false;
 
-  Future<void> test() async {
-    final api = widget.app.api;
-    if (api == null || !widget.app.running || _testing) return;
-    setState(() => _testing = true);
-    try {
-      final d = await api.groupDelay(widget.group.name);
-      if (mounted) setState(() => _delays = d);
-    } on Exception {
-      // оставим прежние задержки
-    } finally {
-      if (mounted) setState(() => _testing = false);
-    }
-  }
+  Future<void> test() => widget.app.pingGroup(widget.group.name);
 
   void setOpen(bool v) => setState(() => open = v);
-
-  int? _ms(String name) =>
-      _delays.containsKey(name) ? (_delays[name] == 0 ? null : _delays[name]) : delayOf(widget.app.proxies, name);
 
   @override
   Widget build(BuildContext context) {
@@ -95,7 +78,7 @@ class GroupCardState extends State<GroupCard> {
                   RoundIcon(
                     icon: Icons.bolt_rounded,
                     tooltip: 'Проверить пинг',
-                    onTap: widget.app.running && !_testing ? test : null,
+                    onTap: g.all.any(widget.app.isPinging) ? null : test,
                   ),
                   const SizedBox(width: 8),
                   RoundIcon(
@@ -128,8 +111,9 @@ class GroupCardState extends State<GroupCard> {
                                   isGroup: proxies[name]?.isGroup ?? false,
                                   locked: !widget.app.can('servers'),
                                   sub: _subtitle(proxies, name),
-                                  ms: _ms(name),
-                                  testing: _testing && !_delays.containsKey(name),
+                                  ms: widget.app.delay(name),
+                                  testing: widget.app.isPinging(name),
+                                  onPing: () => widget.app.ping(name),
                                   selected: g.now == name,
                                   onTap: widget.app.can('servers') ? () => widget.app.select(g.name, name) : null,
                                 ),
@@ -172,6 +156,7 @@ class _ServerTile extends StatelessWidget {
     required this.testing,
     required this.selected,
     required this.onTap,
+    required this.onPing,
   });
   final String name;
   final bool isGroup;
@@ -181,6 +166,7 @@ class _ServerTile extends StatelessWidget {
   final bool testing;
   final bool selected;
   final VoidCallback? onTap;
+  final VoidCallback onPing;
 
   @override
   Widget build(BuildContext context) {
@@ -225,7 +211,7 @@ class _ServerTile extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 4),
-                  Ping(ms: ms, testing: testing),
+                  Ping(ms: ms, testing: testing, onTap: onPing),
                 ],
               ),
             ],

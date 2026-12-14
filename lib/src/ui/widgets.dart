@@ -222,23 +222,39 @@ class ConnectBar extends StatelessWidget {
 
 /// Задержка цветом: зелёный — быстро, жёлтый — терпимо, красный — плохо.
 class Ping extends StatelessWidget {
-  const Ping({super.key, this.ms, this.testing = false});
+  const Ping({super.key, this.ms, this.testing = false, this.onTap});
   final int? ms;
   final bool testing;
 
+  /// Нажатие перемеряет пинг.
+  final VoidCallback? onTap;
+
   @override
   Widget build(BuildContext context) {
-    if (testing) {
-      return const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.6, color: Fx.muted));
-    }
     final v = ms;
-    return Text(
-      v == null ? '—' : '$v ms',
-      style: TextStyle(
-        color: Fx.delayColor(v),
-        fontSize: 12,
-        fontWeight: FontWeight.w700,
-        fontFeatures: const [FontFeature.tabularFigures()],
+    final Widget body = testing
+        ? const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.6, color: Fx.muted))
+        : Text(
+            v == null ? '—' : '$v ms',
+            style: TextStyle(
+              color: Fx.delayColor(v),
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          );
+    if (onTap == null) return body;
+    return Tooltip(
+      message: 'Проверить пинг',
+      child: InkWell(
+        onTap: testing ? null : onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 32),
+          child: Center(
+            child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: body),
+          ),
+        ),
       ),
     );
   }
