@@ -2,23 +2,23 @@ import 'package:material_ui/material_ui.dart';
 
 /// Цвета FixError: тёмно-синий фон, голубой акцент, как на баннере.
 abstract final class Fx {
-  static const bg = Color(0xFF060E22);
-  static const bgTop = Color(0xFF0B1F45);
-  static const surface = Color(0xFF0F1D3D);
-  static const surfaceHi = Color(0xFF16274F);
-  static const line = Color(0xFF223563);
-  static const primary = Color(0xFF3B82F6);
-  static const accent = Color(0xFF22D3EE);
+  static const bg = Color(0xFF0F1115);
+  static const bgTop = Color(0xFF141821);
+  static const surface = Color(0xFF1A1D24);
+  static const surfaceHi = Color(0xFF242832);
+  static const line = Color(0xFF2E333E);
+  static const primary = Color(0xFF2F8CFF);
+  static const accent = Color(0xFF3FC6FF);
   static const good = Color(0xFF34D399);
   static const warn = Color(0xFFFBBF24);
   static const bad = Color(0xFFF87171);
-  static const text = Color(0xFFE6EEFF);
-  static const muted = Color(0xFF8DA2C8);
+  static const text = Color(0xFFF1F4FA);
+  static const muted = Color(0xFF9AA3B5);
 
   static const connected = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFF2563EB), accent],
+    colors: [Color(0xFF2F6BFF), accent],
   );
 
   static ThemeData theme() {
@@ -30,8 +30,10 @@ abstract final class Fx {
       secondary: accent,
       error: bad,
     );
+    final base = ThemeData.dark().textTheme.apply(fontFamily: 'Manrope', bodyColor: text, displayColor: text);
     return ThemeData(
       useMaterial3: true,
+      fontFamily: 'Manrope',
       colorScheme: scheme,
       scaffoldBackgroundColor: bg,
       appBarTheme: const AppBarTheme(
@@ -59,10 +61,7 @@ abstract final class Fx {
         filled: true,
         fillColor: surfaceHi,
         hintStyle: const TextStyle(color: muted),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide.none,
-        ),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -70,10 +69,27 @@ abstract final class Fx {
           foregroundColor: Colors.white,
           minimumSize: const Size.fromHeight(54),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          textStyle: const TextStyle(fontFamily: 'Manrope', fontSize: 16, fontWeight: FontWeight.w700),
         ),
       ),
-      textTheme: ThemeData.dark().textTheme.apply(bodyColor: text, displayColor: text),
+      textTheme: base,
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: const Color(0xFF0A1530),
+        surfaceTintColor: Colors.transparent,
+        indicatorColor: primary.withValues(alpha: 0.18),
+        height: 68,
+        labelTextStyle: WidgetStateProperty.resolveWith(
+          (s) => TextStyle(
+            fontFamily: 'Manrope',
+            fontSize: 12,
+            fontWeight: s.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w600,
+            color: s.contains(WidgetState.selected) ? text : muted,
+          ),
+        ),
+        iconTheme: WidgetStateProperty.resolveWith(
+          (s) => IconThemeData(color: s.contains(WidgetState.selected) ? accent : muted),
+        ),
+      ),
       snackBarTheme: const SnackBarThemeData(
         backgroundColor: surfaceHi,
         contentTextStyle: TextStyle(color: text),

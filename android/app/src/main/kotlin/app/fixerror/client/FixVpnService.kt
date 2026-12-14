@@ -74,9 +74,9 @@ class FixVpnService : VpnService() {
                 .addAddress("fdfe:dcba:9876::1", 126)
                 .addRoute("::", 0)
                 .addDnsServer("172.19.0.2")
-                .addDisallowedApplication(packageName)
                 .setBlocking(false)
                 .also { if (Build.VERSION.SDK_INT >= 29) it.setMetered(false) }
+                .also { applySplit(it, home) }
                 .establish()
         } catch (e: Exception) {
             return fail("TUN: ${e.message}")
@@ -97,6 +97,7 @@ class FixVpnService : VpnService() {
         corePid = pid
         since = System.currentTimeMillis()
         state = "running"
+        VpnTile.refresh(this)
         Log.i(TAG, "core started, pid $pid")
 
         thread(name = "core-wait", isDaemon = true) {
@@ -105,6 +106,37 @@ class FixVpnService : VpnService() {
             corePid = 0
             if (!stopping) {
                 stopVpn("error: ядро завершилось с кодом $code, см. журнал")
+            }
+        }
+    }
+
+    /**
+     * Раздельное туннелирование из split.json (пишет интерфейс):
+     * {"mode": "off" | "exclude" | "only", "apps": ["пакет", …]}.
+     * Само приложение (и ядро, у него тот же UID) в туннель не попадает никогда.
+     */
+    private fun applySplit(b: Builder, home: File) {
+        var mode = "off"
+        val apps = mutableListOf<String>()
+        try {
+            val f = File(home, "split.json")
+            if (f.exists()) {
+                val j = org.json.JSONObject(f.readText())
+                mode = j.optString("mode", "off")
+                val a = j.optJSONArray("apps")
+                if (a != null) for (i in 0 until a.length()) apps.add(a.getString(i))
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "split.json: ${e.message}")
+        }
+        if (mode == "only" && apps.any { it != packageName }) {
+            for (p in apps) if (p != packageName) {
+                try { b.addAllowedApplication(p) } catch (_: Exception) {}
+            }
+        } else {
+            b.addDisallowedApplication(packageName)
+            if (mode == "exclude") for (p in apps) if (p != packageName) {
+                try { b.addDisallowedApplication(p) } catch (_: Exception) {}
             }
         }
     }
@@ -123,6 +155,7 @@ class FixVpnService : VpnService() {
         tun = null
         since = 0
         state = finalState
+        VpnTile.refresh(this)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -154,12 +187,19 @@ class FixVpnService : VpnService() {
         )
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL)
         else @Suppress("DEPRECATION") Notification.Builder(this)
+        val stop = PendingIntent.getService(
+            this, 1, Intent(this, FixVpnService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
         val n = builder
             .setContentTitle("FixError")
-            .setContentText("VPN включён")
-            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setContentText("Защищено")
+            .setSmallIcon(R.drawable.ic_stat_shield)
             .setContentIntent(open)
             .setOngoing(true)
+            .addAction(
+                Notification.Action.Builder(null, "Отключить", stop).build()
+            )
             .build()
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)

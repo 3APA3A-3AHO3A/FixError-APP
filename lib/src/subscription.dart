@@ -22,6 +22,9 @@ class SubscriptionInfo {
     this.expire,
     this.supportUrl,
     this.announce,
+    this.updateHours,
+    this.webPage,
+    this.updatedAt,
   });
 
   final String? title;
@@ -32,29 +35,42 @@ class SubscriptionInfo {
   final String? supportUrl;
   final String? announce;
 
+  /// Интервал автообновления подписки в часах (profile-update-interval).
+  final int? updateHours;
+
+  /// Личный кабинет провайдера (profile-web-page-url).
+  final String? webPage;
+
+  /// Когда подписка была получена.
+  final DateTime? updatedAt;
+
   int get used => upload + download;
 
   Map<String, Object?> toJson() => {
-        'title': title,
-        'upload': upload,
-        'download': download,
-        'total': total,
-        'expire': expire?.millisecondsSinceEpoch,
-        'supportUrl': supportUrl,
-        'announce': announce,
-      };
+    'title': title,
+    'upload': upload,
+    'download': download,
+    'total': total,
+    'expire': expire?.millisecondsSinceEpoch,
+    'supportUrl': supportUrl,
+    'announce': announce,
+    'updateHours': updateHours,
+    'webPage': webPage,
+    'updatedAt': updatedAt?.millisecondsSinceEpoch,
+  };
 
   factory SubscriptionInfo.fromJson(Map j) => SubscriptionInfo(
-        title: j['title'] as String?,
-        upload: (j['upload'] as num?)?.toInt() ?? 0,
-        download: (j['download'] as num?)?.toInt() ?? 0,
-        total: (j['total'] as num?)?.toInt() ?? 0,
-        expire: j['expire'] == null
-            ? null
-            : DateTime.fromMillisecondsSinceEpoch((j['expire'] as num).toInt(), isUtc: true),
-        supportUrl: j['supportUrl'] as String?,
-        announce: j['announce'] as String?,
-      );
+    title: j['title'] as String?,
+    upload: (j['upload'] as num?)?.toInt() ?? 0,
+    download: (j['download'] as num?)?.toInt() ?? 0,
+    total: (j['total'] as num?)?.toInt() ?? 0,
+    expire: j['expire'] == null ? null : DateTime.fromMillisecondsSinceEpoch((j['expire'] as num).toInt(), isUtc: true),
+    supportUrl: j['supportUrl'] as String?,
+    announce: j['announce'] as String?,
+    updateHours: (j['updateHours'] as num?)?.toInt(),
+    webPage: j['webPage'] as String?,
+    updatedAt: j['updatedAt'] == null ? null : DateTime.fromMillisecondsSinceEpoch((j['updatedAt'] as num).toInt()),
+  );
 
   factory SubscriptionInfo.fromHeaders(Map<String, String> headers) {
     String? h(String name) {
@@ -76,11 +92,12 @@ class SubscriptionInfo {
       upload: usage['upload'] ?? 0,
       download: usage['download'] ?? 0,
       total: usage['total'] ?? 0,
-      expire: exp == null || exp == 0
-          ? null
-          : DateTime.fromMillisecondsSinceEpoch(exp * 1000, isUtc: true),
+      expire: exp == null || exp == 0 ? null : DateTime.fromMillisecondsSinceEpoch(exp * 1000, isUtc: true),
       supportUrl: h('support-url'),
       announce: h('announce'),
+      updateHours: int.tryParse(headers['profile-update-interval']?.trim() ?? ''),
+      webPage: h('profile-web-page-url'),
+      updatedAt: DateTime.now(),
     );
   }
 }
@@ -105,12 +122,7 @@ class Subscription {
 /// Загружает подписку. Если панель отдала не mihomo (например, base64 со
 /// ссылками), пробует адрес с `/mihomo` на конце: так Remnawave отдаёт
 /// шаблон mihomo независимо от правил ответа, если это не отключено.
-Future<Subscription> fetchSubscription(
-  Uri url, {
-  required String hwid,
-  required String os,
-  http.Client? client,
-}) async {
+Future<Subscription> fetchSubscription(Uri url, {required String hwid, required String os, http.Client? client}) async {
   final first = await _fetch(url, hwid: hwid, os: os, client: client);
   if (looksLikeMihomo(first.body)) return first;
   final alt = mihomoPathUrl(url);
@@ -141,22 +153,20 @@ bool looksLikeMihomo(String body) {
   }
 }
 
-Future<Subscription> _fetch(
-  Uri url, {
-  required String hwid,
-  required String os,
-  http.Client? client,
-}) async {
+Future<Subscription> _fetch(Uri url, {required String hwid, required String os, http.Client? client}) async {
   final c = client ?? http.Client();
   try {
     final r = await c
-        .get(url, headers: {
-          'User-Agent': userAgent(os),
-          'Accept': '*/*',
-          'x-hwid': hwid,
-          'x-device-os': os,
-          'x-app-version': appVersion,
-        })
+        .get(
+          url,
+          headers: {
+            'User-Agent': userAgent(os),
+            'Accept': '*/*',
+            'x-hwid': hwid,
+            'x-device-os': os,
+            'x-app-version': appVersion,
+          },
+        )
         .timeout(const Duration(seconds: 20));
     if (r.statusCode != 200) {
       throw SubscriptionException('провайдер ответил ${r.statusCode}');
@@ -178,11 +188,7 @@ class SubscriptionException implements Exception {
 /// поверх ставим то, что задаёт приложение (TUN через дескриптор, управление
 /// только с 127.0.0.1, без открытых портов). Результат — JSON, он же
 /// корректный YAML, поэтому ядро читает его как обычный config.yaml.
-String buildCoreConfig(
-  String body, {
-  required int controllerPort,
-  required String secret,
-}) {
+String buildCoreConfig(String body, {required int controllerPort, required String secret}) {
   final Object? doc;
   try {
     doc = loadYaml(body);
@@ -190,13 +196,21 @@ String buildCoreConfig(
     throw SubscriptionException('подписка не в формате mihomo (YAML)');
   }
   if (doc is! YamlMap || doc['proxies'] is! YamlList && doc['proxy-providers'] is! YamlMap) {
-    throw SubscriptionException(
-        'в подписке нет серверов в формате mihomo: нужно правило ответа панели для mihomo');
+    throw SubscriptionException('в подписке нет серверов в формате mihomo: нужно правило ответа панели для mihomo');
   }
   final cfg = Map<String, Object?>.from(_plain(doc) as Map);
 
-  for (final k in ['port', 'socks-port', 'redir-port', 'tproxy-port', 'mixed-port', 'external-ui',
-    'external-ui-url', 'external-controller-tls', 'external-controller-unix']) {
+  for (final k in [
+    'port',
+    'socks-port',
+    'redir-port',
+    'tproxy-port',
+    'mixed-port',
+    'external-ui',
+    'external-ui-url',
+    'external-controller-tls',
+    'external-controller-unix',
+  ]) {
     cfg.remove(k);
   }
   cfg['allow-lan'] = false;

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:fixerror/src/subscription.dart';
+import 'package:fixerror/src/ui/controller.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,8 +36,10 @@ void main() {
   });
 
   test('подписка без серверов mihomo отклоняется', () {
-    expect(() => buildCoreConfig('dmxlc3M6Ly8=', controllerPort: 1, secret: 's'),
-        throwsA(isA<SubscriptionException>()));
+    expect(
+      () => buildCoreConfig('dmxlc3M6Ly8=', controllerPort: 1, secret: 's'),
+      throwsA(isA<SubscriptionException>()),
+    );
   });
 
   test('заголовки подписки', () {
@@ -58,8 +61,7 @@ void main() {
   });
 
   test('адрес /mihomo', () {
-    expect(mihomoPathUrl(Uri.parse('https://sub.example/abc'))!.toString(),
-        'https://sub.example/abc/mihomo');
+    expect(mihomoPathUrl(Uri.parse('https://sub.example/abc'))!.toString(), 'https://sub.example/abc/mihomo');
     expect(mihomoPathUrl(Uri.parse('https://sub.example/abc/mihomo')), isNull);
   });
 
@@ -71,10 +73,31 @@ void main() {
           ? http.Response.bytes(utf8.encode(_sub), 200)
           : http.Response('dmxlc3M6Ly8=', 200);
     });
-    final sub = await fetchSubscription(Uri.parse('https://sub.example/abc'),
-        hwid: 'h', os: 'Android', client: client);
+    final sub = await fetchSubscription(Uri.parse('https://sub.example/abc'), hwid: 'h', os: 'Android', client: client);
     expect(looksLikeMihomo(sub.body), isTrue);
     expect(seen.length, 2);
     expect(seen.first, startsWith('/abc mihomo/'));
+  });
+
+  test('ссылки импорта подписки', () {
+    const sub = 'https://sub.example.org/abc';
+    final enc = Uri.encodeQueryComponent(sub);
+    expect(AppController.subscriptionFromLink('fixerror://install-config?url=$enc'), sub);
+    expect(AppController.subscriptionFromLink('clash://install-config?url=$enc&name=x'), sub);
+    expect(AppController.subscriptionFromLink('clashmeta://install-config?url=$enc'), sub);
+    expect(AppController.subscriptionFromLink('fixerror://install-config?url=file%3A%2F%2Fx'), isNull);
+    expect(AppController.subscriptionFromLink('fixerror://install-config'), isNull);
+  });
+
+  test('заголовки автообновления и кабинета', () {
+    final i = SubscriptionInfo.fromHeaders({
+      'profile-update-interval': '6',
+      'profile-web-page-url': 'https://example.org/lk',
+    });
+    expect(i.updateHours, 6);
+    expect(i.webPage, 'https://example.org/lk');
+    final back = SubscriptionInfo.fromJson(i.toJson());
+    expect(back.updateHours, 6);
+    expect(back.updatedAt, isNotNull);
   });
 }
