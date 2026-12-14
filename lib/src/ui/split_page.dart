@@ -1,10 +1,12 @@
-import 'dart:typed_data';
-
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core.dart';
 import 'controller.dart';
+import 'icons.dart';
 import 'theme.dart';
+import 'tools_pages.dart';
+import 'widgets.dart';
 
 /// Раздельное туннелирование: какие приложения идут через VPN.
 class SplitPage extends StatefulWidget {
@@ -57,12 +59,14 @@ class _SplitPageState extends State<SplitPage> {
   }
 
   void _toggle(String pkg) {
+    HapticFeedback.selectionClick();
     _picked.contains(pkg) ? _picked.remove(pkg) : _picked.add(pkg);
     _save();
   }
 
   @override
   Widget build(BuildContext context) {
+    final c = context.fx;
     final q = _query.toLowerCase();
     final list =
         (_apps ?? const <AppEntry>[])
@@ -76,142 +80,132 @@ class _SplitPageState extends State<SplitPage> {
           });
     final off = _split.mode == 'off' || _locked;
     final providerHas = widget.app.policy.splitMode != null;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Раздельное туннелирование'),
-        actions: [
-          IconButton(
-            tooltip: _system ? 'Скрыть системные' : 'Показать системные',
-            icon: Icon(_system ? Icons.android_rounded : Icons.apps_rounded),
-            onPressed: () => setState(() => _system = !_system),
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-        children: [
-          SegmentedButton<String>(
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(value: 'off', label: Text('Все')),
-              ButtonSegment(value: 'exclude', label: Text('Кроме')),
-              ButtonSegment(value: 'only', label: Text('Только')),
-            ],
-            selected: {_split.mode},
-            onSelectionChanged: _locked ? null : (s) => _mode(s.first),
-          ),
-          if (_locked || (providerHas && widget.app.splitIsProvider)) ...[
-            const SizedBox(height: 12),
-            _Note(
-              icon: Icons.lock_outline_rounded,
-              text: _locked
-                  ? 'Список задал провайдер, изменить его нельзя.'
-                  : 'Сейчас действует список провайдера. Можно изменить его под себя.',
-            ),
-          ] else if (providerHas) ...[
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: _reset,
-              icon: const Icon(Icons.restart_alt_rounded),
-              label: const Text('Вернуть настройки провайдера'),
-            ),
-          ],
-          const SizedBox(height: 10),
-          Text(switch (_split.mode) {
+    return SubPage(
+      title: 'Раздельный туннель',
+      actions: [
+        CircleBtn(
+          icon: _system ? Lu.smartphone : Lu.layoutGrid,
+          tooltip: _system ? 'Скрыть системные' : 'Показать системные',
+          onTap: () => setState(() => _system = !_system),
+        ),
+      ],
+      children: [
+        Segmented<String>(
+          items: const [('off', 'Все через VPN'), ('exclude', 'Кроме'), ('only', 'Только')],
+          value: _split.mode,
+          onChanged: _locked ? null : _mode,
+        ),
+        const SizedBox(height: Sp.md),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Sp.xs),
+          child: Text(switch (_split.mode) {
             'exclude' =>
-              'Отмеченные приложения работают напрямую, остальные — через VPN. '
-                  'Удобно для банков и госуслуг.',
+              'Отмеченные приложения работают напрямую, остальные — через VPN. Удобно для банков и госуслуг.',
             'only' => 'Через VPN идут только отмеченные приложения, остальные — напрямую.',
-            _ =>
-              'Все приложения идут через VPN. Выберите «Кроме» или «Только», '
-                  'чтобы настроить список.',
-          }, style: const TextStyle(color: Fx.muted, fontSize: 13.5)),
-          if (_dirty) ...[
-            const SizedBox(height: 10),
-            const Text(
-              'Изменения применятся при следующем подключении.',
-              style: TextStyle(color: Fx.warn, fontSize: 13.5),
-            ),
-          ],
-          const SizedBox(height: 14),
-          TextField(
-            decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'Поиск приложения'),
-            onChanged: (v) => setState(() => _query = v.trim()),
-          ),
-          const SizedBox(height: 10),
-          if (_apps == null)
-            const Padding(
-              padding: EdgeInsets.all(32),
-              child: Center(child: CircularProgressIndicator()),
-            ),
-          Opacity(
-            opacity: off ? 0.45 : 1,
-            child: Material(
-              color: Fx.surface,
-              borderRadius: BorderRadius.circular(22),
-              clipBehavior: Clip.antiAlias,
-              child: Column(
-                children: [
-                  for (final a in list)
-                    CheckboxListTile(
-                      value: _picked.contains(a.package),
-                      onChanged: off ? null : (_) => _toggle(a.package),
-                      secondary: _AppIcon(a.package),
-                      title: Text(a.label, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      subtitle: Text(
-                        a.package,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: Fx.muted, fontSize: 12),
-                      ),
-                    ),
-                ],
+            _ => 'Все приложения идут через VPN. Выберите «Кроме» или «Только», чтобы настроить список.',
+          }, style: Tx.sub.copyWith(color: c.muted)),
+        ),
+        if (_locked || (providerHas && widget.app.splitIsProvider)) ...[
+          const SizedBox(height: Sp.md),
+          Row(
+            children: [
+              const SizedBox(width: Sp.xs),
+              Icon(Lu.lock, size: 13, color: c.faint),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  _locked
+                      ? 'Список задал провайдер, изменить его нельзя.'
+                      : 'Сейчас действует список провайдера. Можно изменить его под себя.',
+                  style: Tx.sub.copyWith(color: c.muted, fontSize: 12.5),
+                ),
               ),
-            ),
+            ],
+          ),
+        ] else if (providerHas) ...[
+          const SizedBox(height: Sp.md),
+          Btn('Вернуть список провайдера', icon: Lu.undo2, onTap: _reset),
+        ],
+        if (_dirty) ...[
+          const SizedBox(height: Sp.sm),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Sp.xs),
+            child: Text('Изменения применятся при следующем подключении.', style: Tx.sub.copyWith(color: c.warn)),
           ),
         ],
+        const SizedBox(height: Sp.lg),
+        SearchField(hint: 'Поиск приложения', onChanged: (v) => setState(() => _query = v.trim())),
+        const SizedBox(height: Sp.md),
+        if (_apps == null)
+          const Padding(
+            padding: EdgeInsets.all(Sp.xxl),
+            child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+          )
+        else
+          AnimatedOpacity(
+            duration: Dur.base,
+            opacity: off ? 0.45 : 1,
+            child: Group(
+              children: [
+                for (final a in list)
+                  Row2(
+                    a.label,
+                    subtitle: a.package,
+                    chevron: false,
+                    onTap: off ? null : () => _toggle(a.package),
+                    trailing: _Check(on: _picked.contains(a.package)),
+                    leading: AppIcon(a.package),
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _Check extends StatelessWidget {
+  const _Check({required this.on});
+  final bool on;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.fx;
+    return AnimatedContainer(
+      duration: Dur.fast,
+      width: 22,
+      height: 22,
+      decoration: BoxDecoration(
+        color: on ? c.accent : Colors.transparent,
+        borderRadius: BorderRadius.circular(7),
+        border: Border.all(color: on ? c.accent : c.faint, width: 1.4),
+      ),
+      child: AnimatedScale(
+        scale: on ? 1 : 0,
+        duration: Dur.fast,
+        child: Icon(Lu.check, size: 14, color: c.onAccent),
       ),
     );
   }
 }
 
-class _Note extends StatelessWidget {
-  const _Note({required this.icon, required this.text});
-  final IconData icon;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(color: Fx.surface, borderRadius: BorderRadius.circular(14)),
-    child: Row(
-      children: [
-        Icon(icon, size: 18, color: Fx.muted),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(text, style: const TextStyle(color: Fx.muted, fontSize: 13.5)),
-        ),
-      ],
-    ),
-  );
-}
-
-class _AppIcon extends StatefulWidget {
-  const _AppIcon(this.package);
+/// Иконка приложения из системы (кэшируется).
+class AppIcon extends StatefulWidget {
+  const AppIcon(this.package, {super.key});
   final String package;
   static final _cache = <String, Uint8List?>{};
 
   @override
-  State<_AppIcon> createState() => _AppIconState();
+  State<AppIcon> createState() => _AppIconState();
 }
 
-class _AppIconState extends State<_AppIcon> {
+class _AppIconState extends State<AppIcon> {
   Uint8List? _png;
 
   @override
   void initState() {
     super.initState();
-    final c = _AppIcon._cache;
+    final c = AppIcon._cache;
     if (c.containsKey(widget.package)) {
       _png = c[widget.package];
     } else {
@@ -224,10 +218,10 @@ class _AppIconState extends State<_AppIcon> {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    width: 40,
-    height: 40,
+    width: 36,
+    height: 36,
     child: _png == null
-        ? const Icon(Icons.android_rounded, color: Fx.muted)
+        ? IconBox(Lu.smartphone, size: 36)
         : ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.memory(_png!)),
   );
 }

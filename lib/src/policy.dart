@@ -1,4 +1,7 @@
+import 'dart:convert';
 import 'dart:ui' show Color;
+
+import 'news.dart';
 
 /// Настройки, которые провайдер задаёт заголовками ответа подписки.
 ///
@@ -22,7 +25,35 @@ class ProviderPolicy {
     this.autoConnect,
     this.lock = const {},
     this.hide = const {},
+    this.description,
+    this.buttons = const [],
+    this.topupDays,
+    this.topupText,
+    this.topupUrl,
+    this.news = const [],
+    this.newsUrl,
   });
+
+  /// Короткое описание провайдера под названием (если нет объявления).
+  final String? description;
+
+  /// Свои кнопки провайдера на главной (fixerror-buttons).
+  final List<ProviderButton> buttons;
+
+  /// За сколько дней до конца подписки показать кнопку пополнения.
+  final int? topupDays;
+
+  /// Текст кнопки пополнения, по умолчанию «Пополнить баланс».
+  final String? topupText;
+
+  /// Куда ведёт кнопка пополнения (иначе fixerror-renew-url).
+  final String? topupUrl;
+
+  /// Объявления прямо в заголовке (fixerror-news).
+  final List<NewsItem> news;
+
+  /// Лента объявлений провайдера, JSON (fixerror-news-url).
+  final String? newsUrl;
 
   /// Название вместо «FixError» в шапке приложения.
   final String? brandName;
@@ -62,8 +93,19 @@ class ProviderPolicy {
   bool locked(String key) => lock.contains(key);
   bool hidden(String key) => hide.contains(key);
 
-  static const lockKeys = {'subscription', 'profiles', 'servers', 'split', 'auto-connect', 'update'};
-  static const hideKeys = {'servers', 'profiles', 'split', 'connections', 'log', 'subscription', 'update'};
+  static const lockKeys = {
+    'subscription',
+    'profiles',
+    'servers',
+    'split',
+    'auto-connect',
+    'update',
+    'mode',
+    'dns',
+    'lan',
+    'ping-url',
+  };
+  static const hideKeys = {'servers', 'profiles', 'split', 'connections', 'log', 'subscription', 'update', 'news'};
   static const splitModes = {'all', 'exclude', 'only'};
   static const announceColors = {'info', 'success', 'warning', 'danger'};
 
@@ -100,6 +142,13 @@ class ProviderPolicy {
       autoConnect: _bool(h('fixerror-auto-connect')),
       lock: list('fixerror-lock', lockKeys),
       hide: list('fixerror-hide', hideKeys),
+      description: h('fixerror-description'),
+      buttons: ProviderButton.parseList(h('fixerror-buttons')),
+      topupDays: int.tryParse(h('fixerror-topup-days') ?? '')?.clamp(0, 365),
+      topupText: h('fixerror-topup-text'),
+      topupUrl: _url(h('fixerror-topup-url')),
+      news: NewsItem.parseList(h('fixerror-news')),
+      newsUrl: _url(h('fixerror-news-url')),
     );
   }
 
@@ -118,6 +167,13 @@ class ProviderPolicy {
     'autoConnect': autoConnect,
     'lock': lock.toList(),
     'hide': hide.toList(),
+    'description': description,
+    'buttons': [for (final b in buttons) b.toJson()],
+    'topupDays': topupDays,
+    'topupText': topupText,
+    'topupUrl': topupUrl,
+    'news': [for (final n in news) n.toJson()],
+    'newsUrl': newsUrl,
   };
 
   factory ProviderPolicy.fromJson(Map j) => ProviderPolicy(
@@ -135,12 +191,22 @@ class ProviderPolicy {
     autoConnect: j['autoConnect'] as bool?,
     lock: {for (final a in (j['lock'] as List? ?? const [])) '$a'},
     hide: {for (final a in (j['hide'] as List? ?? const [])) '$a'},
+    description: j['description'] as String?,
+    buttons: [
+      for (final b in (j['buttons'] as List? ?? const []))
+        if (b is Map) ?ProviderButton.fromJson(b),
+    ],
+    topupDays: (j['topupDays'] as num?)?.toInt(),
+    topupText: j['topupText'] as String?,
+    topupUrl: j['topupUrl'] as String?,
+    news: [
+      for (final n in (j['news'] as List? ?? const []))
+        if (n is Map) ?NewsItem.fromJson(n),
+    ],
+    newsUrl: j['newsUrl'] as String?,
   );
 
-  static String? _url(String? v) {
-    final u = v == null ? null : Uri.tryParse(v);
-    return u != null && u.isScheme('https') && u.host.isNotEmpty ? u.toString() : null;
-  }
+  static String? _url(String? v) => safeUrl(v);
 
   static bool? _bool(String? v) => switch (v?.toLowerCase()) {
     '1' || 'true' || 'yes' || 'on' => true,
@@ -152,5 +218,66 @@ class ProviderPolicy {
   static Color? parseColor(String? v) {
     final m = RegExp(r'^#?([0-9a-fA-F]{6})$').firstMatch(v ?? '');
     return m == null ? null : Color(0xFF000000 | int.parse(m.group(1)!, radix: 16));
+  }
+}
+
+/// Только https-ссылки: провайдер не может открыть приложение или файл.
+String? safeUrl(String? v) {
+  final u = v == null ? null : Uri.tryParse(v.trim());
+  return u != null && u.isScheme('https') && u.host.isNotEmpty ? u.toString() : null;
+}
+
+/// Ссылки на Telegram (tg://) тоже можно открыть кнопкой.
+String? buttonUrl(String? v) {
+  final u = v == null ? null : Uri.tryParse(v.trim());
+  if (u != null && u.isScheme('tg')) return u.toString();
+  return safeUrl(v);
+}
+
+/// Своя кнопка провайдера: текст, ссылка и иконка из набора приложения.
+class ProviderButton {
+  const ProviderButton(this.text, this.url, {this.icon});
+  final String text;
+  final String url;
+
+  /// Имя иконки: chat, send, globe, gift, star, help, user, wallet, link…
+  final String? icon;
+
+  static ProviderButton? fromJson(Map j) {
+    final text = '${j['text'] ?? ''}'.trim();
+    final url = buttonUrl(j['url'] as String?);
+    if (text.isEmpty || url == null) return null;
+    final icon = j['icon'] as String?;
+    return ProviderButton(text.length > 24 ? text.substring(0, 24) : text, url, icon: icon);
+  }
+
+  Map<String, Object?> toJson() => {'text': text, 'url': url, 'icon': icon};
+
+  /// JSON-массив (или base64 от него) — не больше 4 кнопок.
+  static List<ProviderButton> parseList(String? raw) {
+    final list = decodeJsonList(raw);
+    return [
+      for (final b in list)
+        if (b is Map) ?fromJson(b),
+    ].take(4).toList();
+  }
+}
+
+/// JSON-массив из заголовка: как есть или в base64.
+List<Object?> decodeJsonList(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return const [];
+  var t = raw.trim();
+  if (!t.startsWith('[')) {
+    try {
+      t = utf8.decode(base64.decode(base64.normalize(t)));
+    } on FormatException {
+      return const [];
+    }
+  }
+  try {
+    final v = jsonDecode(t);
+    return v is List ? v : const [];
+  } on FormatException {
+    return const [];
   }
 }

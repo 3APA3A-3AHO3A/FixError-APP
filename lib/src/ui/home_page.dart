@@ -6,21 +6,20 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core.dart';
-import '../subscription.dart';
-import 'connections_page.dart';
+import '../news.dart';
 import 'controller.dart';
-import 'log_page.dart';
+import 'icons.dart';
 import 'profiles_page.dart';
 import 'servers.dart';
-import 'split_page.dart';
+import 'settings_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-class HomePage extends StatefulWidget {
-  const HomePage({super.key, this.app, this.initialTab = 0});
+Future<void> openUrl(String url) => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
 
-  /// Для предпросмотра можно передать готовое состояние.
-  final AppController? app;
+class HomePage extends StatefulWidget {
+  const HomePage({super.key, required this.app, this.initialTab = 0});
+  final AppController app;
   final int initialTab;
 
   @override
@@ -28,7 +27,7 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  late final AppController app = widget.app ?? (AppController()..init());
+  AppController get app => widget.app;
   StreamSubscription<String>? _errSub;
   StreamSubscription<String>? _linkSub;
   late int _tab = widget.initialTab;
@@ -53,34 +52,41 @@ class _HomePageState extends State<HomePage> {
     final ok = await showModalBottomSheet<bool>(
       context: context,
       useSafeArea: true,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Icon(Icons.add_link_rounded, size: 40, color: Fx.accent),
-            const SizedBox(height: 12),
-            Text(
-              same ? 'Эта подписка уже добавлена' : 'Добавить подписку?',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              app.hasSubscription && !same ? 'Подписка от $host появится в списке подписок.' : 'Подписка от $host.',
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Fx.muted),
-            ),
-            const SizedBox(height: 20),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(same ? 'Обновить и подключить' : 'Добавить и подключить'),
-            ),
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
-          ],
-        ),
-      ),
+      builder: (ctx) {
+        final c = ctx.fx;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(Sp.xl, 0, Sp.xl, Sp.xl),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(child: IconBox(Lu.link, size: 56, color: c.text)),
+              const SizedBox(height: Sp.lg),
+              Text(
+                same ? 'Эта подписка уже добавлена' : 'Добавить подписку?',
+                textAlign: TextAlign.center,
+                style: Tx.headline.copyWith(color: c.text),
+              ),
+              const SizedBox(height: Sp.sm),
+              Text(
+                app.hasSubscription && !same ? 'Подписка от $host появится в списке.' : 'Подписка от $host.',
+                textAlign: TextAlign.center,
+                style: Tx.para.copyWith(color: c.muted),
+              ),
+              const SizedBox(height: Sp.xl),
+              Btn(
+                same ? 'Обновить и подключить' : 'Добавить и подключить',
+                kind: BtnKind.primary,
+                height: 52,
+                expand: true,
+                onTap: () => Navigator.pop(ctx, true),
+              ),
+              const SizedBox(height: Sp.sm),
+              Btn('Отмена', kind: BtnKind.ghost, expand: true, onTap: () => Navigator.pop(ctx, false)),
+            ],
+          ),
+        );
+      },
     );
     if (ok != true) return;
     if (app.running) {
@@ -94,16 +100,13 @@ class _HomePageState extends State<HomePage> {
   void dispose() {
     _errSub?.cancel();
     _linkSub?.cancel();
-    if (widget.app == null) app.dispose();
     super.dispose();
   }
 
-  String? _timer() {
-    final s = app.since;
-    if (s == null) return null;
-    final d = DateTime.now().difference(s);
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${two(d.inHours)}:${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)}';
+  void _go(int i) {
+    if (i == _tab) return;
+    HapticFeedback.selectionClick();
+    setState(() => _tab = i);
   }
 
   @override
@@ -111,75 +114,88 @@ class _HomePageState extends State<HomePage> {
     return ListenableBuilder(
       listenable: app,
       builder: (context, _) {
-        if (app.local == null && widget.app == null) {
-          return const Scaffold(body: Center(child: CircularProgressIndicator()));
-        }
-        Fx.brand(app.policy.brandColor);
-        return Theme(data: Fx.theme(), child: _body(context));
+        if (app.local == null) return Scaffold(backgroundColor: context.fx.bg);
+        if (!app.hasSubscription) return OnboardingPage(app: app);
+        return _shell(context);
       },
     );
   }
 
-  Widget _body(BuildContext context) {
-    if (!app.hasSubscription) return OnboardingPage(app: app);
+  Widget _shell(BuildContext context) {
+    final c = context.fx;
     final withServers = app.shows('servers');
-    final withProfiles = app.shows('profiles');
-    final pages = [
-      HomeTab(
-        app: app,
-        onOpenServers: () => setState(() => _tab = 1),
-        onOpenProfiles: withProfiles ? () => setState(() => _tab = withServers ? 2 : 1) : null,
-      ),
+    final pages = <Widget>[
+      HomeTab(app: app, onOpenServers: withServers ? () => _go(1) : null),
       if (withServers) ServersTab(app: app),
-      if (withProfiles) ProfilesTab(app: app),
       SettingsTab(app: app),
     ];
+    final items = <(IconData, String)>[
+      (Lu.house, 'Главная'),
+      if (withServers) (Lu.globe, 'Серверы'),
+      (Lu.settings, 'Настройки'),
+    ];
     if (_tab >= pages.length) _tab = 0;
+    final bottom = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
       body: Stack(
         children: [
-          SafeArea(
-            bottom: false,
-            child: IndexedStack(index: _tab, children: pages),
-          ),
+          // Вкладки живут постоянно (прокрутка не сбрасывается), смена — плавным проявлением.
+          for (var i = 0; i < pages.length; i++)
+            Positioned.fill(
+              child: IgnorePointer(
+                ignoring: i != _tab,
+                child: TickerMode(
+                  enabled: i == _tab,
+                  child: AnimatedOpacity(
+                    opacity: i == _tab ? 1 : 0,
+                    duration: i == _tab ? Dur.base : Dur.fast,
+                    curve: Dur.out,
+                    child: AnimatedSlide(
+                      offset: i == _tab ? Offset.zero : const Offset(0, 0.015),
+                      duration: Dur.base,
+                      curve: Dur.out,
+                      child: SafeArea(bottom: false, child: pages[i]),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           Positioned(
             left: 0,
             right: 0,
             bottom: 0,
             child: IgnorePointer(
               child: Container(
-                height: 170,
+                height: 120 + bottom,
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [Fx.bg.withValues(alpha: 0), Fx.bg],
+                    colors: [c.bg.withValues(alpha: 0), c.bg.withValues(alpha: 0.92), c.bg],
+                    stops: const [0, 0.55, 1],
                   ),
                 ),
               ),
             ),
           ),
           Positioned(
-            left: 20,
-            right: 20,
-            bottom: 16 + MediaQuery.of(context).padding.bottom,
+            left: Sp.page,
+            right: Sp.page,
+            bottom: Sp.md + bottom,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (_tab == 0) ...[
-                  ConnectBar(state: app.power, timer: _timer(), onTap: app.busy ? null : app.toggle),
-                  const SizedBox(height: 14),
-                ],
-                PillNav(
-                  index: _tab,
-                  onTap: (i) => setState(() => _tab = i),
-                  items: [
-                    (Icons.space_dashboard_rounded, 'Главная'),
-                    if (withServers) (Icons.public_rounded, 'Серверы'),
-                    if (withProfiles) (Icons.layers_rounded, 'Подписки'),
-                    (Icons.settings_rounded, 'Настройки'),
-                  ],
+                AnimatedSize(
+                  duration: Dur.base,
+                  curve: Dur.out,
+                  child: _tab == 0
+                      ? Padding(
+                          padding: const EdgeInsets.only(bottom: Sp.md),
+                          child: ConnectButton(app: app),
+                        )
+                      : const SizedBox(width: double.infinity),
                 ),
+                NavBar(index: _tab, items: items, onTap: _go),
               ],
             ),
           ),
@@ -189,274 +205,414 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
-class _PageTitle extends StatelessWidget {
-  const _PageTitle(this.title, {this.actions = const [], this.logo});
-  final String title;
-  final List<Widget> actions;
-
-  /// Логотип провайдера (fixerror-brand-logo).
-  final String? logo;
+/// Нижняя навигация-таблетка: подложка выбранного пункта переезжает.
+class NavBar extends StatelessWidget {
+  const NavBar({super.key, required this.index, required this.items, required this.onTap});
+  final int index;
+  final List<(IconData, String)> items;
+  final ValueChanged<int> onTap;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(4, 12, 0, 18),
-    child: Row(
-      children: [
-        if (logo != null) ...[
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: SizedBox.square(
-              dimension: 36,
-              child: logo!.toLowerCase().endsWith('.svg')
-                  ? SvgPicture.network(logo!, errorBuilder: (_, _, _) => const SizedBox())
-                  : Image.network(logo!, errorBuilder: (_, _, _) => const SizedBox()),
+  Widget build(BuildContext context) {
+    final c = context.fx;
+    return Container(
+      height: 60,
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(Rad.pill),
+        boxShadow: [
+          BoxShadow(
+            color: c.dark ? const Color(0x66000000) : const Color(0x0F000000),
+            blurRadius: 24,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final w = box.maxWidth / items.length;
+          return Stack(
+            children: [
+              AnimatedPositioned(
+                duration: Dur.base,
+                curve: Dur.out,
+                left: w * index,
+                width: w,
+                top: 0,
+                bottom: 0,
+                child: Container(
+                  decoration: BoxDecoration(color: c.raised, borderRadius: BorderRadius.circular(Rad.pill)),
+                ),
+              ),
+              Positioned.fill(
+                child: Row(
+                  children: [
+                    for (var i = 0; i < items.length; i++)
+                      Expanded(
+                        child: Semantics(
+                          selected: i == index,
+                          button: true,
+                          label: items[i].$2,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => onTap(i),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(items[i].$1, size: 19, color: i == index ? c.text : c.muted),
+                                const SizedBox(width: Sp.sm),
+                                Flexible(
+                                  child: AnimatedDefaultTextStyle(
+                                    duration: Dur.fast,
+                                    style: Tx.sub.copyWith(
+                                      color: i == index ? c.text : c.muted,
+                                      fontWeight: i == index ? FontWeight.w600 : FontWeight.w500,
+                                    ),
+                                    child: Text(items[i].$2, maxLines: 1, overflow: TextOverflow.fade, softWrap: false),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Большая кнопка подключения: акцентная, когда выключено; спокойная, когда включено.
+class ConnectButton extends StatelessWidget {
+  const ConnectButton({super.key, required this.app});
+  final AppController app;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.fx;
+    final state = app.power;
+    final on = state == 'on';
+    final busy = state == 'connecting';
+    final bg = on || busy ? c.surface : c.accent;
+    final fg = on || busy ? c.text : c.onAccent;
+    return Semantics(
+      button: true,
+      label: on ? 'Отключить' : 'Подключить',
+      child: AnimatedContainer(
+        duration: Dur.base,
+        curve: Dur.out,
+        height: 56,
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(Rad.pill), boxShadow: c.cardShadow),
+        child: Press(
+          radius: Rad.pill,
+          scale: 0.97,
+          onTap: app.busy
+              ? null
+              : () {
+                  HapticFeedback.mediumImpact();
+                  app.toggle();
+                },
+          child: Center(
+            child: AnimatedSwitcher(
+              duration: Dur.base,
+              switchInCurve: Dur.out,
+              transitionBuilder: (child, a) => FadeTransition(
+                opacity: a,
+                child: ScaleTransition(scale: Tween(begin: 0.92, end: 1.0).animate(a), child: child),
+              ),
+              child: Row(
+                key: ValueKey(state),
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (busy)
+                    SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 1.8, color: fg))
+                  else
+                    Icon(Lu.power, size: 20, color: on ? c.muted : fg),
+                  const SizedBox(width: Sp.md),
+                  Text(
+                    busy ? 'Подключение…' : (on ? 'Отключить' : 'Подключить'),
+                    style: Tx.body.copyWith(color: fg, fontSize: 16, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
             ),
           ),
-          const SizedBox(width: 12),
-        ],
-        Expanded(
-          child: Text(title, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -0.4)),
         ),
-        ...actions,
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }
 
 // ───────────────────────────── Главная ─────────────────────────────
 
 class HomeTab extends StatelessWidget {
-  const HomeTab({super.key, required this.app, required this.onOpenServers, this.onOpenProfiles});
+  const HomeTab({super.key, required this.app, this.onOpenServers});
   final AppController app;
-  final VoidCallback onOpenServers;
-  final VoidCallback? onOpenProfiles;
+  final VoidCallback? onOpenServers;
 
   @override
   Widget build(BuildContext context) {
-    final info = app.info;
-    final announce = info?.announce?.trim() ?? '';
+    final news = app.shows('news') ? app.news : const <NewsItem>[];
+    final unread = news.where(app.isUnread).length;
+    final anim = app.animations;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 190),
+      padding: const EdgeInsets.fromLTRB(Sp.page, Sp.sm, Sp.page, 172),
       children: [
-        _PageTitle(
-          app.policy.brandName ?? 'FixError',
-          logo: app.policy.brandLogo,
-          actions: [
-            if (app.shows('log'))
-              RoundIcon(
-                icon: Icons.receipt_long_rounded,
-                tooltip: 'Журнал',
-                size: 44,
-                onTap: app.logPath == null
-                    ? null
-                    : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => LogPage(path: app.logPath!))),
-              ),
-          ],
+        _TopBar(app: app, unread: unread, hasNews: news.isNotEmpty),
+        const SizedBox(height: Sp.md),
+        Appear(
+          enabled: anim,
+          child: ProviderPanel(app: app),
         ),
-        if (info != null) ...[
-          _SubscriptionCard(app: app, info: info, onOpenProfiles: onOpenProfiles),
-          const SizedBox(height: 12),
-        ],
-        _ServerCard(app: app, onTap: app.shows('servers') ? onOpenServers : null),
-        if (announce.isNotEmpty) ...[const SizedBox(height: 12), _AnnounceCard(app: app, text: announce)],
-        const SizedBox(height: 12),
-        Section(
-          icon: Icons.speed_rounded,
-          title: 'Скорость',
-          child: Row(
-            children: [
-              Expanded(
-                child: _SpeedTile(
-                  icon: Icons.arrow_upward_rounded,
-                  color: Fx.primary,
-                  label: 'Отдача',
-                  value: app.running ? app.speed.up : 0,
-                  total: app.sessionUp,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _SpeedTile(
-                  icon: Icons.arrow_downward_rounded,
-                  color: Fx.accent,
-                  label: 'Загрузка',
-                  value: app.running ? app.speed.down : 0,
-                  total: app.sessionDown,
-                ),
-              ),
-            ],
-          ),
+        const SizedBox(height: Sp.md),
+        Appear(
+          index: 1,
+          enabled: anim,
+          child: LocationCard(app: app, onTap: onOpenServers),
         ),
-      ],
-    );
-  }
-}
-
-/// Обновить подписку: крутится, пока идёт обновление.
-class _RefreshButton extends StatelessWidget {
-  const _RefreshButton({required this.app});
-  final AppController app;
-
-  @override
-  Widget build(BuildContext context) => app.refreshing
-      ? Container(
-          width: 36,
-          height: 36,
-          padding: const EdgeInsets.all(9),
-          decoration: const BoxDecoration(color: Fx.surfaceHi, shape: BoxShape.circle),
-          child: CircularProgressIndicator(strokeWidth: 2, color: Fx.accent),
-        )
-      : RoundIcon(icon: Icons.refresh_rounded, tooltip: 'Обновить подписку', onTap: app.busy ? null : app.refresh);
-}
-
-/// Объявление провайдера: цвет и кнопка задаются заголовками
-/// fixerror-announce-color и fixerror-announce-button-*.
-class _AnnounceCard extends StatelessWidget {
-  const _AnnounceCard({required this.app, required this.text});
-  final AppController app;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = app.policy;
-    final (Color color, IconData icon) = switch (p.announceColor) {
-      'success' => (Fx.good, Icons.check_circle_outline_rounded),
-      'warning' => (Fx.warn, Icons.warning_amber_rounded),
-      'danger' => (Fx.bad, Icons.error_outline_rounded),
-      _ => (Fx.accent, Icons.campaign_outlined),
-    };
-    final url = p.announceButtonUrl;
-    return Container(
-      decoration: BoxDecoration(
-        color: Color.alphaBlend(color.withValues(alpha: 0.08), Fx.surface),
-        borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: color.withValues(alpha: 0.28)),
-      ),
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 18, color: color),
-              const SizedBox(width: 8),
-              const Text('Объявление', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-            ],
+        if (news.isNotEmpty) ...[
+          SectionLabel(
+            unread > 0 ? 'Объявления · $unread ${_newWord(unread)}' : 'Объявления',
+            action: news.length > 2 ? 'Все' : null,
+            onAction: () => showNews(context, app),
           ),
-          const SizedBox(height: 10),
-          Text(text, style: const TextStyle(fontSize: 14.5, height: 1.45)),
-          if (url != null) ...[
-            const SizedBox(height: 14),
-            FilledButton.tonal(
-              style: FilledButton.styleFrom(
-                backgroundColor: color.withValues(alpha: 0.16),
-                foregroundColor: color,
-                minimumSize: const Size.fromHeight(44),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-              ),
-              onPressed: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
-              child: Text(p.announceButtonText ?? 'Подробнее'),
+          for (final (i, n) in news.take(2).indexed) ...[
+            if (i > 0) const SizedBox(height: Sp.sm),
+            Appear(
+              index: 2 + i,
+              enabled: anim,
+              child: NewsCard(app: app, item: n),
             ),
           ],
         ],
+      ],
+    );
+  }
+
+  static String _newWord(int n) => n % 10 == 1 && n % 100 != 11 ? 'новое' : 'новых';
+}
+
+class _TopBar extends StatelessWidget {
+  const _TopBar({required this.app, required this.unread, required this.hasNews});
+  final AppController app;
+  final int unread;
+  final bool hasNews;
+
+  String _timer() {
+    final s = app.since;
+    if (s == null) return '';
+    final d = DateTime.now().difference(s);
+    String two(int n) => n.toString().padLeft(2, '0');
+    return ' · ${two(d.inHours)}:${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.fx;
+    final p = app.power;
+    final (String text, Color color) = switch (p) {
+      'on' => ('Подключено${_timer()}', FxColors.brandGreen),
+      'connecting' => ('Подключение', c.warn),
+      _ => ('Не подключено', c.faint),
+    };
+    return SizedBox(
+      height: 48,
+      child: Row(
+        children: [
+          AnimatedContainer(
+            duration: Dur.base,
+            height: 36,
+            padding: const EdgeInsets.fromLTRB(Sp.xs, 0, Sp.md + 2, 0),
+            decoration: BoxDecoration(
+              color: c.surface,
+              borderRadius: BorderRadius.circular(Rad.pill),
+              boxShadow: c.cardShadow,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Pulse(color: color, active: p != 'off', size: 7),
+                const SizedBox(width: 2),
+                AnimatedSwitcher(
+                  duration: Dur.fast,
+                  child: Text(
+                    text,
+                    key: ValueKey(p),
+                    style: Tx.num.copyWith(color: p == 'off' ? c.muted : c.text, fontWeight: FontWeight.w500),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Spacer(),
+          if (hasNews)
+            CircleBtn(icon: Lu.bell, tooltip: 'Объявления', dot: unread > 0, onTap: () => showNews(context, app)),
+          if (app.shows('profiles') && app.can('profiles'))
+            CircleBtn(icon: Lu.plus, tooltip: 'Добавить подписку', onTap: () => addProfileSheet(context, app)),
+        ],
       ),
     );
   }
 }
 
-class _SubscriptionCard extends StatelessWidget {
-  const _SubscriptionCard({required this.app, required this.info, this.onOpenProfiles});
-  final AppController app;
-  final SubscriptionInfo info;
-  final VoidCallback? onOpenProfiles;
+// ───────────────────────────── Панель провайдера ─────────────────────────────
+
+/// Логотип провайдера: картинка по https, иначе первая буква названия.
+class ProviderLogo extends StatelessWidget {
+  const ProviderLogo({super.key, required this.name, this.url, this.size = 52});
+  final String name;
+  final String? url;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
-    final exp = info.expire;
-    final left = exp == null ? null : (exp.difference(DateTime.now().toUtc()).inHours / 24).ceil();
-    final share = info.total > 0 ? (info.used / info.total).clamp(0.0, 1.0) : null;
-    final remain = info.total > 0 ? (info.total - info.used).clamp(0, info.total) : null;
-    final renew = app.policy.renewUrl;
-    final daysColor = left == null ? Fx.good : (left <= 3 ? Fx.bad : (left <= 7 ? Fx.warn : Fx.text));
-    return Section(
-      icon: Icons.badge_outlined,
-      title: 'Подписка',
-      actions: [
-        if (info.supportUrl != null) ...[
-          RoundIcon(
-            icon: Icons.headset_mic_rounded,
-            tooltip: 'Поддержка',
-            onTap: () => launchUrl(Uri.parse(info.supportUrl!), mode: LaunchMode.externalApplication),
-          ),
-          const SizedBox(width: 8),
-        ],
-        _RefreshButton(app: app),
-        if (onOpenProfiles != null) ...[
-          const SizedBox(width: 8),
-          RoundIcon(icon: Icons.layers_rounded, tooltip: 'Все подписки', onTap: onOpenProfiles),
-        ],
-      ],
+    final c = context.fx;
+    final letter = Center(
+      child: Text(
+        name.trim().isEmpty ? '?' : name.trim().characters.first.toUpperCase(),
+        style: Tx.headline.copyWith(color: c.text, fontSize: size * 0.4),
+      ),
+    );
+    final u = url;
+    final svg = u != null && u.toLowerCase().endsWith('.svg');
+    Widget child = letter;
+    if (u != null) {
+      child = svg
+          ? SvgPicture.network(
+              u,
+              fit: BoxFit.contain,
+              placeholderBuilder: (_) => letter,
+              errorBuilder: (_, _, _) => letter,
+            )
+          : Image.network(u, fit: BoxFit.cover, errorBuilder: (_, _, _) => letter);
+    }
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(color: c.raised, borderRadius: BorderRadius.circular(size * 0.3)),
+      clipBehavior: Clip.antiAlias,
+      padding: svg ? EdgeInsets.all(size * 0.18) : EdgeInsets.zero,
+      child: child,
+    );
+  }
+}
+
+class ProviderPanel extends StatelessWidget {
+  const ProviderPanel({super.key, required this.app});
+  final AppController app;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.fx;
+    final info = app.info;
+    final p = app.policy;
+    final name = p.brandName ?? info?.title ?? 'Подписка';
+    final left = app.daysLeft;
+    final total = info?.total ?? 0;
+    final used = info?.used ?? 0;
+    final share = total > 0 ? used / total : 0.0;
+    final announce = (info?.announce?.trim().isNotEmpty ?? false) ? info!.announce!.trim() : p.description;
+    final topup = app.topup;
+    final profiles = app.profiles;
+    final active = profiles.indexWhere((e) => e.id == app.activeProfileId);
+    final daysColor = left == null ? c.muted : (left <= 3 ? c.bad : (left <= 7 ? c.warn : c.muted));
+    final plan = p.brandName != null && info?.title != null && info!.title != p.brandName ? info.title! : null;
+    final chips = <Widget>[
+      if (topup != null) ChipBtn(topup.text, icon: Lu.wallet, primary: true, onTap: () => openUrl(topup.url)),
+      if (info?.webPage != null) ChipBtn('Кабинет', icon: Lu.userRound, onTap: () => openUrl(info!.webPage!)),
+      if (info?.supportUrl != null) ChipBtn('Поддержка', icon: Lu.send, onTap: () => openUrl(info!.supportUrl!)),
+      if (topup == null && p.renewUrl != null && left != null && left <= 7)
+        ChipBtn('Продлить', icon: Lu.creditCard, onTap: () => openUrl(p.renewUrl!)),
+      for (final b in p.buttons) ChipBtn(b.text, icon: buttonIcon(b.icon), onTap: () => openUrl(b.url)),
+    ];
+    final meta = [
+      if (info?.expire != null) 'до ${dateRu(info!.expire!.toLocal()).substring(0, 5)}',
+      if (info?.updatedAt != null) ago(info!.updatedAt),
+    ].join(' · ');
+    return FxCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            info.title ?? 'Подписка',
-            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          const SizedBox(height: 14),
           Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
+              ProviderLogo(name: name, url: p.brandLogo),
+              const SizedBox(width: Sp.md),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      left == null ? 'Бессрочно' : (left <= 0 ? 'Истекла' : 'Ещё ${daysWord(left)}'),
-                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: daysColor),
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Tx.headline.copyWith(color: c.text),
                     ),
-                    if (exp != null)
-                      Text(
-                        'до ${dateRu(exp.toLocal())}',
-                        style: const TextStyle(color: Fx.muted, fontSize: 12.5, fontWeight: FontWeight.w600),
+                    const SizedBox(height: 2),
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          if (plan != null) TextSpan(text: '$plan · '),
+                          TextSpan(
+                            text: left == null
+                                ? 'бессрочно'
+                                : (left <= 0 ? 'подписка истекла' : 'ещё ${daysWord(left)}'),
+                            style: TextStyle(color: daysColor),
+                          ),
+                        ],
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Tx.sub.copyWith(color: c.muted),
+                    ),
                   ],
                 ),
               ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    remain == null ? '∞' : bytes(remain),
-                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-                  ),
-                  Text(
-                    remain == null ? 'безлимитный трафик' : 'осталось из ${bytes(info.total)}',
-                    style: const TextStyle(color: Fx.muted, fontSize: 12.5, fontWeight: FontWeight.w600),
-                  ),
-                ],
+              if (profiles.length > 1 && app.shows('profiles'))
+                _ProfileSwitch(label: '${active + 1} из ${profiles.length}', onTap: () => profilesSheet(context, app))
+              else
+                CircleBtn(
+                  icon: Lu.refreshCw,
+                  tooltip: 'Обновить подписку',
+                  size: 36,
+                  spin: app.refreshing,
+                  onTap: app.refreshing || app.busy ? null : app.refresh,
+                ),
+            ],
+          ),
+          const SizedBox(height: Sp.lg),
+          Bar(value: total > 0 ? share : 0, color: share > 0.9 ? c.bad : c.accent),
+          const SizedBox(height: Sp.sm),
+          Row(
+            children: [
+              Text(
+                total > 0 ? '${bytes(used)} из ${bytes(total)}' : 'Безлимитный трафик',
+                style: Tx.num.copyWith(color: c.muted, fontSize: 12.5, fontWeight: FontWeight.w400),
+              ),
+              const SizedBox(width: Sp.sm),
+              Expanded(
+                child: Text(
+                  meta,
+                  textAlign: TextAlign.right,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Tx.num.copyWith(color: c.muted, fontSize: 12.5, fontWeight: FontWeight.w400),
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(99),
-            child: LinearProgressIndicator(
-              value: share ?? 0,
-              minHeight: 6,
-              backgroundColor: Fx.surfaceHi,
-              color: (share ?? 0) > 0.9 ? Fx.bad : Fx.primary,
-            ),
-          ),
-          if (renew != null && ((left != null && left <= 7) || (share ?? 0) > 0.9)) ...[
-            const SizedBox(height: 14),
-            FilledButton(
-              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46)),
-              onPressed: () => launchUrl(Uri.parse(renew), mode: LaunchMode.externalApplication),
-              child: const Text('Продлить подписку'),
-            ),
+          if (announce != null && announce.isNotEmpty) ...[
+            const SizedBox(height: Sp.lg),
+            _Announce(text: announce, level: p.announceColor, button: p.announceButtonText, url: p.announceButtonUrl),
+          ],
+          if (chips.isNotEmpty) ...[
+            const SizedBox(height: Sp.md),
+            Wrap(spacing: Sp.sm, runSpacing: Sp.sm, children: chips),
           ],
         ],
       ),
@@ -464,503 +620,463 @@ class _SubscriptionCard extends StatelessWidget {
   }
 }
 
-class _ServerCard extends StatelessWidget {
-  const _ServerCard({required this.app, required this.onTap});
-  final AppController app;
-  final VoidCallback? onTap;
+class _ProfileSwitch extends StatelessWidget {
+  const _ProfileSwitch({required this.label, required this.onTap});
+  final String label;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final g = app.mainGroup;
-    var title = app.running ? 'Загружаем серверы…' : 'Нет сохранённых серверов';
-    var sub = '';
-    var flagFrom = '';
-    int? ms;
-    if (g != null) {
-      final path = resolvePath(app.proxies, g.name);
-      final choice = path.isEmpty ? '' : path.first;
-      final leaf = path.isEmpty ? '' : path.last;
-      title = choice;
-      sub = leaf == choice ? '' : leaf;
-      flagFrom = hasFlag(leaf) ? leaf : choice;
-      ms = app.delay(g.name);
-    }
-    return Section(
-      icon: Icons.public_rounded,
-      title: g?.name ?? 'Сервер',
-      onTap: onTap,
-      actions: [if (onTap != null) const Icon(Icons.chevron_right_rounded, color: Fx.muted)],
-      child: Row(
-        children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(color: Fx.surfaceHi, borderRadius: BorderRadius.circular(16)),
-            alignment: Alignment.center,
-            child: ServerMark(name: flagFrom, size: 30, isGroup: true),
+    final c = context.fx;
+    return Container(
+      height: 32,
+      decoration: BoxDecoration(color: c.raised, borderRadius: BorderRadius.circular(Rad.pill)),
+      child: Press(
+        onTap: onTap,
+        radius: Rad.pill,
+        scale: 0.95,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(Sp.md, 0, Sp.sm, 0),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(label, style: Tx.num.copyWith(color: c.text)),
+              const SizedBox(width: Sp.xs),
+              Icon(Lu.chevronsUpDown, size: 14, color: c.muted),
+            ],
           ),
-          const SizedBox(width: 14),
+        ),
+      ),
+    );
+  }
+}
+
+/// Постоянное объявление провайдера (announce) или описание.
+class _Announce extends StatelessWidget {
+  const _Announce({required this.text, this.level, this.button, this.url});
+  final String text;
+  final String? level;
+  final String? button;
+  final String? url;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.fx;
+    final (Color tint, IconData icon) = switch (level) {
+      'success' => (c.good, Lu.circleCheck),
+      'warning' => (c.warn, Lu.triangleAlert),
+      'danger' => (c.bad, Lu.circleAlert),
+      _ => (c.muted, Lu.megaphone),
+    };
+    final plain = level == null || level == 'info';
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(Sp.md),
+      decoration: BoxDecoration(
+        color: plain ? c.raised : Color.alphaBlend(tint.withValues(alpha: 0.10), c.raised),
+        borderRadius: BorderRadius.circular(Rad.tile),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(icon, size: 17, color: tint),
+          ),
+          const SizedBox(width: Sp.md - 2),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  withoutFlag(title),
-                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (sub.isNotEmpty)
-                  ServerLabel(
-                    sub,
-                    style: const TextStyle(color: Fx.muted, fontSize: 13, fontWeight: FontWeight.w600),
+                Text(text, style: Tx.para.copyWith(color: c.text, height: 1.4)),
+                if (url != null) ...[
+                  const SizedBox(height: Sp.sm),
+                  GestureDetector(
+                    onTap: () => openUrl(url!),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          button ?? 'Подробнее',
+                          style: Tx.sub.copyWith(color: c.text, fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(width: 2),
+                        Icon(Lu.chevronRight, size: 15, color: c.text),
+                      ],
+                    ),
                   ),
+                ],
               ],
             ),
           ),
-          if (g != null) Ping(ms: ms, testing: app.isPinging(g.name), onTap: () => app.ping(g.name)),
         ],
       ),
     );
   }
 }
 
-class _SpeedTile extends StatelessWidget {
-  const _SpeedTile({
-    required this.icon,
-    required this.color,
-    required this.label,
-    required this.value,
-    required this.total,
-  });
-  final IconData icon;
-  final Color color;
-  final String label;
-  final int value;
-  final int total;
+// ───────────────────────────── Где я сейчас ─────────────────────────────
 
-  @override
-  Widget build(BuildContext context) {
-    final (n, unit) = speedParts(value);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-      decoration: BoxDecoration(color: Fx.surfaceHi, borderRadius: BorderRadius.circular(18)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 16, color: color),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: const TextStyle(color: Fx.muted, fontSize: 13, fontWeight: FontWeight.w700),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Text(
-                n,
-                style: const TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.w800,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
-              ),
-              const SizedBox(width: 4),
-              Text(
-                unit,
-                style: const TextStyle(color: Fx.muted, fontSize: 12, fontWeight: FontWeight.w700),
-              ),
-            ],
-          ),
-          Text('Всего ${bytes(total)}', style: const TextStyle(color: Fx.muted, fontSize: 11.5)),
-        ],
-      ),
-    );
-  }
-}
-
-// ───────────────────────────── Серверы ─────────────────────────────
-
-class ServersTab extends StatefulWidget {
-  const ServersTab({super.key, required this.app});
+class LocationCard extends StatelessWidget {
+  const LocationCard({super.key, required this.app, this.onTap});
   final AppController app;
-
-  @override
-  State<ServersTab> createState() => _ServersTabState();
-}
-
-class _ServersTabState extends State<ServersTab> {
-  final _keys = <String, GlobalKey<GroupCardState>>{};
-  bool _allOpen = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final groups = visibleGroups(widget.app.proxies);
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
-      children: [
-        _PageTitle(
-          'Серверы',
-          actions: [
-            RoundIcon(
-              icon: Icons.bolt_rounded,
-              tooltip: 'Проверить пинг',
-              size: 44,
-              onTap: groups.isEmpty
-                  ? null
-                  : () {
-                      for (final g in groups) {
-                        widget.app.pingGroup(g.name);
-                      }
-                    },
-            ),
-            const SizedBox(width: 8),
-            RoundIcon(
-              icon: _allOpen ? Icons.unfold_less_rounded : Icons.unfold_more_rounded,
-              tooltip: _allOpen ? 'Свернуть все' : 'Развернуть все',
-              size: 44,
-              onTap: groups.isEmpty
-                  ? null
-                  : () {
-                      setState(() => _allOpen = !_allOpen);
-                      for (final k in _keys.values) {
-                        k.currentState?.setOpen(_allOpen);
-                      }
-                    },
-            ),
-          ],
-        ),
-        if (groups.isNotEmpty && !widget.app.running)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Row(
-              children: [
-                const Icon(Icons.info_outline_rounded, size: 16, color: Fx.muted),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    widget.app.can('servers')
-                        ? 'VPN выключен. Выбор сохранится и применится при подключении.'
-                        : 'VPN выключен. Пинг без VPN — время соединения с сервером.',
-                    style: const TextStyle(color: Fx.muted, fontSize: 12.5, fontWeight: FontWeight.w600),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        if (groups.isEmpty) ...[
-          const SizedBox(height: 90),
-          const Icon(Icons.public_rounded, size: 56, color: Fx.line),
-          const SizedBox(height: 12),
-          Text(
-            widget.app.running
-                ? 'Загружаем серверы…'
-                : widget.app.hasSubscription
-                ? 'Обновите подписку, чтобы увидеть серверы'
-                : 'Добавьте подписку, чтобы увидеть серверы',
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Fx.muted),
-          ),
-        ],
-        for (var i = 0; i < groups.length; i++) ...[
-          GroupCard(
-            key: _keys.putIfAbsent(groups[i].name, GlobalKey<GroupCardState>.new),
-            app: widget.app,
-            group: groups[i],
-            initiallyOpen: i == 0,
-          ),
-          const SizedBox(height: 10),
-        ],
-      ],
-    );
-  }
-}
-
-// ───────────────────────────── Настройки ─────────────────────────────
-
-class SettingsTab extends StatelessWidget {
-  const SettingsTab({super.key, required this.app});
-  final AppController app;
-
-  @override
-  Widget build(BuildContext context) {
-    final info = app.info;
-    final p = app.policy;
-    void open(Widget page) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
-    final account = [
-      if (app.shows('subscription'))
-        _Item(
-          Icons.link_rounded,
-          'Подписка',
-          value: _hostOf(app.subscriptionUrl),
-          locked: !app.can('subscription'),
-          onTap: app.can('subscription') ? () => _editSubscription(context) : null,
-        ),
-      _Item(
-        Icons.refresh_rounded,
-        'Обновить подписку',
-        value: app.refreshing ? 'обновляем…' : _ago(info?.updatedAt),
-        onTap: app.busy || app.refreshing ? null : app.refresh,
-      ),
-      if (p.renewUrl != null)
-        _Item(
-          Icons.workspace_premium_outlined,
-          'Продлить подписку',
-          onTap: () => launchUrl(Uri.parse(p.renewUrl!), mode: LaunchMode.externalApplication),
-        ),
-      if (info?.webPage != null)
-        _Item(
-          Icons.account_circle_outlined,
-          'Личный кабинет',
-          onTap: () => launchUrl(Uri.parse(info!.webPage!), mode: LaunchMode.externalApplication),
-        ),
-      if (info?.supportUrl != null)
-        _Item(
-          Icons.headset_mic_rounded,
-          'Поддержка провайдера',
-          onTap: () => launchUrl(Uri.parse(info!.supportUrl!), mode: LaunchMode.externalApplication),
-        ),
-    ];
-    final connection = [
-      _Item(
-        Icons.bolt_rounded,
-        'Подключаться при запуске',
-        locked: !app.can('auto-connect'),
-        trailing: Switch(value: app.autoConnect, onChanged: app.can('auto-connect') ? app.setAutoConnect : null),
-      ),
-      _Item(
-        Icons.notifications_none_rounded,
-        'Уведомления провайдера',
-        trailing: Switch(value: app.notify, onChanged: app.setNotify),
-      ),
-      if (app.shows('update'))
-        _Item(
-          Icons.update_rounded,
-          'Автообновление',
-          value: _hoursLabel(app.updateHours),
-          locked: !app.can('update'),
-          onTap: app.can('update') ? () => _pickHours(context) : null,
-        ),
-      if (app.shows('split'))
-        _Item(
-          Icons.call_split_rounded,
-          'Раздельное туннелирование',
-          value: _splitLabel(app.split),
-          locked: !app.can('split'),
-          onTap: app.local == null ? null : () => open(SplitPage(app: app)),
-        ),
-      if (app.shows('connections'))
-        _Item(
-          Icons.swap_vert_rounded,
-          'Соединения',
-          value: app.running ? null : 'VPN выключен',
-          onTap: app.running ? () => open(ConnectionsPage(app: app)) : null,
-        ),
-    ];
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
-      children: [
-        const _PageTitle('Настройки'),
-        _Group(children: account),
-        const _Caption('Подключение'),
-        _Group(children: connection),
-        if (p.lock.isNotEmpty)
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 10, 16, 0),
-            child: Row(
-              children: [
-                Icon(Icons.lock_outline_rounded, size: 14, color: Fx.muted),
-                SizedBox(width: 6),
-                Expanded(
-                  child: Text('Часть настроек задал провайдер', style: TextStyle(color: Fx.muted, fontSize: 12.5)),
-                ),
-              ],
-            ),
-          ),
-        const _Caption('Другое'),
-        _Group(
-          children: [
-            if (app.shows('log'))
-              _Item(
-                Icons.receipt_long_rounded,
-                'Журнал ядра',
-                onTap: app.logPath == null ? null : () => open(LogPage(path: app.logPath!)),
-              ),
-            _Item(
-              Icons.info_outline_rounded,
-              'О программе',
-              value: appVersion,
-              onTap: () => showAboutDialog(
-                context: context,
-                applicationName: 'FixError',
-                applicationVersion: appVersion,
-                applicationLegalese: 'Ядро Prizrak-Core (GPL-3.0). Приложение подключается только к вашему провайдеру.',
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  static String _hoursLabel(int h) => h <= 0 ? 'Выкл.' : (h % 24 == 0 ? 'раз в ${h ~/ 24} сут' : 'раз в $h ч');
-
-  Future<void> _pickHours(BuildContext context) async {
-    final v = await showModalBottomSheet<int>(
-      context: context,
-      useSafeArea: true,
-      builder: (ctx) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
-            child: Text('Обновлять подписку', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-          ),
-          for (final h in const [1, 3, 6, 12, 24, 0])
-            ListTile(
-              title: Text(_hoursLabel(h)),
-              trailing: h == app.updateHours ? Icon(Icons.check_rounded, color: Fx.accent) : null,
-              onTap: () => Navigator.pop(ctx, h),
-            ),
-          const SizedBox(height: 12),
-        ],
-      ),
-    );
-    if (v != null) app.setUpdateHours(v);
-  }
-
-  static String? _splitLabel(SplitTunnel? s) {
-    if (s == null || s.mode == 'off' || s.apps.isEmpty) return 'Выкл.';
-    return s.mode == 'only' ? 'Только ${s.apps.length}' : 'Кроме ${s.apps.length}';
-  }
-
-  static String? _ago(DateTime? t) {
-    if (t == null) return null;
-    final d = DateTime.now().difference(t);
-    if (d.inMinutes < 1) return 'только что';
-    if (d.inHours < 1) return '${d.inMinutes} мин назад';
-    if (d.inDays < 1) return '${d.inHours} ч назад';
-    return '${d.inDays} дн назад';
-  }
-
-  static String? _hostOf(String url) {
-    final u = Uri.tryParse(url);
-    return u == null || u.host.isEmpty ? null : u.host;
-  }
-
-  Future<void> _editSubscription(BuildContext context) async {
-    final c = TextEditingController(text: app.subscriptionUrl);
-    final ok = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.of(ctx).viewInsets.bottom),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text('Ссылка на подписку', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 14),
-            TextField(controller: c, keyboardType: TextInputType.url, maxLines: 3, minLines: 1),
-            const SizedBox(height: 14),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(app.running ? 'Сохранить и переподключить' : 'Сохранить'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (ok == true) await app.setSubscription(c.text);
-  }
-}
-
-class _Caption extends StatelessWidget {
-  const _Caption(this.text);
-  final String text;
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 22, 16, 10),
-    child: Text(
-      text,
-      style: const TextStyle(color: Fx.muted, fontSize: 15, fontWeight: FontWeight.w700),
-    ),
-  );
-}
-
-class _Group extends StatelessWidget {
-  const _Group({required this.children});
-  final List<Widget> children;
-  @override
-  Widget build(BuildContext context) => Material(
-    color: Fx.surface,
-    borderRadius: BorderRadius.circular(24),
-    clipBehavior: Clip.antiAlias,
-    child: Column(
-      children: [
-        for (var i = 0; i < children.length; i++) ...[
-          if (i > 0) const Divider(height: 1, indent: 56, endIndent: 16, color: Fx.line),
-          children[i],
-        ],
-      ],
-    ),
-  );
-}
-
-class _Item extends StatelessWidget {
-  const _Item(this.icon, this.title, {this.value, this.onTap, this.locked = false, this.trailing});
-  final IconData icon;
-  final String title;
-  final String? value;
   final VoidCallback? onTap;
 
-  /// Провайдер запретил менять: вместо стрелки замок.
-  final bool locked;
-  final Widget? trailing;
-
   @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    child: Padding(
-      padding: EdgeInsets.fromLTRB(18, trailing == null ? 17 : 8, 14, trailing == null ? 17 : 8),
-      child: Row(
+  Widget build(BuildContext context) {
+    final c = context.fx;
+    final g = app.mainGroup;
+    final path = g == null ? const <String>[] : resolvePath(app.proxies, g.name);
+    final leaf = path.isEmpty ? '' : path.last;
+    final choice = path.isEmpty ? '' : path.first;
+    final ip = app.exitIp;
+    final node = app.proxies[leaf];
+    var title = app.running ? 'Загружаем серверы…' : 'Серверы появятся после обновления';
+    var sub = '';
+    String? cc;
+    if (g != null) {
+      title = withoutFlag(leaf.isEmpty ? choice : leaf);
+      cc = countryCode(leaf) ?? countryCode(choice);
+      final proto = node == null ? '' : _proto(node.type);
+      if (app.running && ip != null) {
+        if (ip.country != null) title = [ip.country!, if (ip.city != null) ip.city!].join(', ');
+        cc = ip.code ?? cc;
+        sub = ['IP ${ip.ip}', if (proto.isNotEmpty) proto].join(' · ');
+      } else {
+        sub = [g.name, if (proto.isNotEmpty) proto].join(' · ');
+      }
+    }
+    final running = app.running;
+    return FxCard(
+      padding: EdgeInsets.zero,
+      child: Column(
         children: [
-          Icon(icon, size: 21, color: Fx.muted),
-          const SizedBox(width: 18),
-          Expanded(
-            child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-          ),
-          if (value != null)
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 150),
-              child: Text(
-                value!,
-                style: const TextStyle(color: Fx.muted, fontSize: 14),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+          Press(
+            onTap: onTap,
+            radius: Rad.card,
+            scale: 0.99,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(Sp.lg, Sp.lg, Sp.md, Sp.lg),
+              child: Row(
+                children: [
+                  AnimatedSwitcher(
+                    duration: Dur.base,
+                    transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
+                    child: cc != null
+                        ? Flag(cc, key: ValueKey(cc), size: 40)
+                        : ServerMark(key: const ValueKey('none'), name: '', size: 40, isGroup: true),
+                  ),
+                  const SizedBox(width: Sp.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        AnimatedSwitcher(
+                          duration: Dur.base,
+                          layoutBuilder: (cur, prev) =>
+                              Stack(alignment: Alignment.centerLeft, children: [...prev, ?cur]),
+                          child: Text(
+                            title,
+                            key: ValueKey(title),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Tx.body.copyWith(color: c.text, fontSize: 16, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        if (sub.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  sub,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Tx.num.copyWith(color: c.muted, fontWeight: FontWeight.w400),
+                                ),
+                              ),
+                              if (app.exitIpLoading) ...[
+                                const SizedBox(width: 6),
+                                SizedBox(
+                                  width: 10,
+                                  height: 10,
+                                  child: CircularProgressIndicator(strokeWidth: 1.2, color: c.muted),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (g != null)
+                    PingBadge(ms: app.delay(g.name), testing: app.isPinging(g.name), onTap: () => app.ping(g.name)),
+                  if (onTap != null) Icon(Lu.chevronRight, size: 18, color: c.faint),
+                ],
               ),
             ),
-          const SizedBox(width: 6),
-          if (trailing != null) ...[
-            if (locked) const Icon(Icons.lock_outline_rounded, color: Fx.muted, size: 16),
-            trailing!,
-          ] else
-            Icon(
-              locked ? Icons.lock_outline_rounded : Icons.chevron_right_rounded,
-              color: Fx.muted,
-              size: locked ? 18 : 24,
-            ),
+          ),
+          AnimatedSize(
+            duration: Dur.slow,
+            curve: Dur.out,
+            alignment: Alignment.topCenter,
+            child: running
+                ? Column(
+                    children: [
+                      Divider(height: 1, color: c.line),
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: _SpeedPane(
+                                label: 'Загрузка',
+                                icon: Lu.arrowDown,
+                                value: app.speed.down,
+                                total: app.sessionDown,
+                                history: app.downHistory,
+                                color: c.chartDown,
+                                left: true,
+                              ),
+                            ),
+                            VerticalDivider(width: 1, color: c.line),
+                            Expanded(
+                              child: _SpeedPane(
+                                label: 'Отдача',
+                                icon: Lu.arrowUp,
+                                value: app.speed.up,
+                                total: app.sessionUp,
+                                history: app.upHistory,
+                                color: c.chartUp,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  )
+                : const SizedBox(width: double.infinity),
+          ),
         ],
       ),
+    );
+  }
+
+  static String _proto(String type) => switch (type.toLowerCase()) {
+    'vless' => 'VLESS',
+    'vmess' => 'VMess',
+    'trojan' => 'Trojan',
+    'hysteria2' => 'Hysteria 2',
+    'hysteria' => 'Hysteria',
+    'tuic' => 'TUIC',
+    'shadowsocks' || 'ss' => 'Shadowsocks',
+    'wireguard' => 'WireGuard',
+    'anytls' => 'AnyTLS',
+    'direct' => 'Напрямую',
+    _ => type,
+  };
+}
+
+class _SpeedPane extends StatelessWidget {
+  const _SpeedPane({
+    required this.label,
+    required this.icon,
+    required this.value,
+    required this.total,
+    required this.history,
+    required this.color,
+    this.left = false,
+  });
+  final String label;
+  final IconData icon;
+  final int value;
+  final int total;
+  final List<int> history;
+  final Color color;
+  final bool left;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.fx;
+    final (n, unit) = speedParts(value);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Sp.lg, Sp.md + 2, Sp.lg, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(icon, size: 13, color: c.muted),
+                  const SizedBox(width: Sp.xs),
+                  Text(label.toUpperCase(), style: Tx.label.copyWith(color: c.muted, fontSize: 10.5)),
+                ],
+              ),
+              const SizedBox(height: Sp.sm),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text(n, style: Tx.display.copyWith(color: c.text, fontSize: 26)),
+                  const SizedBox(width: Sp.xs),
+                  Text(unit, style: Tx.sub.copyWith(color: c.muted, fontSize: 12)),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'всего ${bytes(total)}',
+                style: Tx.num.copyWith(color: c.muted, fontSize: 12, fontWeight: FontWeight.w400),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: Sp.sm),
+        ClipRRect(
+          borderRadius: BorderRadius.only(
+            bottomLeft: Radius.circular(left ? Rad.card : 0),
+            bottomRight: Radius.circular(left ? 0 : Rad.card),
+          ),
+          child: Sparkline(values: history, color: color, height: 44),
+        ),
+      ],
+    );
+  }
+}
+
+// ───────────────────────────── Объявления ─────────────────────────────
+
+class NewsCard extends StatelessWidget {
+  const NewsCard({super.key, required this.app, required this.item, this.inSheet = false});
+  final AppController app;
+  final NewsItem item;
+  final bool inSheet;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.fx;
+    final unread = app.isUnread(item);
+    final tint = switch (item.level) {
+      'success' => c.good,
+      'warning' => c.warn,
+      'danger' => c.bad,
+      _ => c.accent,
+    };
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AnimatedContainer(
+              duration: Dur.base,
+              margin: EdgeInsets.only(top: 7, right: unread ? Sp.sm : 0),
+              width: unread ? 6 : 0,
+              height: 6,
+              decoration: BoxDecoration(color: tint, shape: BoxShape.circle),
+            ),
+            Expanded(
+              child: Text(
+                item.title,
+                style: Tx.body.copyWith(color: c.text, fontWeight: FontWeight.w600),
+              ),
+            ),
+            if (item.date != null) ...[
+              const SizedBox(width: Sp.sm),
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(agoShort(item.date), style: Tx.num.copyWith(color: c.faint, fontSize: 12)),
+              ),
+            ],
+            const SizedBox(width: Sp.xs),
+            SizedBox(
+              width: 28,
+              height: 24,
+              child: Press(
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  app.dismissNews(item);
+                },
+                radius: Rad.small,
+                scale: 0.9,
+                semantics: 'Скрыть',
+                child: Icon(Lu.x, size: 15, color: c.faint),
+              ),
+            ),
+          ],
+        ),
+        if (item.text.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(item.text, style: Tx.para.copyWith(color: c.muted)),
+        ],
+        if (item.url != null) ...[
+          const SizedBox(height: Sp.md),
+          Btn(
+            item.button ?? 'Подробнее',
+            height: 36,
+            icon: Lu.externalLink,
+            onTap: () {
+              app.markNewsRead([item]);
+              openUrl(item.url!);
+            },
+          ),
+        ],
+      ],
+    );
+    return Dismissible(
+      key: ValueKey('news-${item.id}'),
+      direction: DismissDirection.endToStart,
+      onDismissed: (_) => app.dismissNews(item),
+      background: const SizedBox(),
+      child: inSheet
+          ? Tile(padding: const EdgeInsets.all(Sp.lg), onTap: () => app.markNewsRead([item]), child: body)
+          : FxCard(onTap: () => app.markNewsRead([item]), child: body),
+    );
+  }
+}
+
+/// Все объявления: открытие отмечает их прочитанными.
+Future<void> showNews(BuildContext context, AppController app) async {
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (ctx) => ListenableBuilder(
+      listenable: app,
+      builder: (ctx, _) {
+        final c = ctx.fx;
+        final items = app.news;
+        return ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.8),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(Sp.lg, 0, Sp.lg, Sp.xl),
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Sp.xs, 0, Sp.xs, Sp.md),
+                child: Text('Объявления', style: Tx.headline.copyWith(color: c.text)),
+              ),
+              if (items.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: Sp.xxl),
+                  child: Text(
+                    'Новых объявлений нет',
+                    textAlign: TextAlign.center,
+                    style: Tx.para.copyWith(color: c.muted),
+                  ),
+                ),
+              for (final (i, n) in items.indexed) ...[
+                if (i > 0) const SizedBox(height: Sp.sm),
+                NewsCard(app: app, item: n, inSheet: true),
+              ],
+            ],
+          ),
+        );
+      },
     ),
   );
+  app.markNewsRead();
 }
 
 // ───────────────────────────── Первый запуск ─────────────────────────────
@@ -985,63 +1101,106 @@ class _OnboardingPageState extends State<OnboardingPage> {
   Future<void> _paste() async {
     final d = await Clipboard.getData(Clipboard.kTextPlain);
     final text = d?.text?.trim();
-    if (text != null && text.isNotEmpty) setState(() => _url.text = text);
+    if (text == null || text.isEmpty) return;
+    setState(() => _url.text = text);
+    await widget.app.connect(text);
   }
 
   @override
   Widget build(BuildContext context) {
+    final c = context.fx;
+    final busy = widget.app.busy;
+    final anim = widget.app.animations;
     return Scaffold(
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(24, 56, 24, 24),
-          children: [
-            Center(
-              child: Container(
-                width: 96,
-                height: 96,
-                decoration: BoxDecoration(
-                  gradient: Fx.connected,
-                  borderRadius: BorderRadius.circular(30),
-                  boxShadow: [BoxShadow(color: Fx.primary.withValues(alpha: 0.4), blurRadius: 40)],
-                ),
-                child: const Icon(Icons.shield_rounded, size: 52, color: Colors.white),
-              ),
-            ),
-            const SizedBox(height: 28),
-            const Text(
-              'FixError',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 10),
-            const Text(
-              'Вставьте ссылку на подписку от вашего VPN-провайдера. Её дают в боте, личном кабинете или письме.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Fx.muted, fontSize: 15, height: 1.45),
-            ),
-            const SizedBox(height: 32),
-            TextField(
-              controller: _url,
-              keyboardType: TextInputType.url,
-              decoration: InputDecoration(
-                hintText: 'https://…',
-                prefixIcon: const Icon(Icons.link_rounded, color: Fx.muted),
-                suffixIcon: IconButton(
-                  tooltip: 'Вставить',
-                  icon: Icon(Icons.content_paste_rounded, color: Fx.accent),
-                  onPressed: _paste,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(Sp.xl, 0, Sp.xl, Sp.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Spacer(flex: 3),
+              Appear(
+                enabled: anim,
+                child: Center(
+                  child: SvgPicture.asset(
+                    c.dark ? 'assets/brand/logo.svg' : 'assets/brand/logo-light.svg',
+                    width: 88,
+                    height: 88,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 16),
-            ListenableBuilder(
-              listenable: widget.app,
-              builder: (context, _) => ConnectBar(
-                state: widget.app.busy ? 'connecting' : 'off',
-                onTap: widget.app.busy ? null : () => widget.app.connect(_url.text),
+              const SizedBox(height: Sp.xl),
+              Appear(
+                index: 1,
+                enabled: anim,
+                child: Text(
+                  'FixError',
+                  textAlign: TextAlign.center,
+                  style: Tx.title.copyWith(color: c.text, fontSize: 30),
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: Sp.sm),
+              Appear(
+                index: 2,
+                enabled: anim,
+                child: Text(
+                  'Добавьте подписку от вашего VPN-провайдера. Ссылку дают в боте, личном кабинете или письме.',
+                  textAlign: TextAlign.center,
+                  style: Tx.para.copyWith(color: c.muted, fontSize: 15),
+                ),
+              ),
+              const Spacer(flex: 2),
+              Appear(
+                index: 3,
+                enabled: anim,
+                child: Btn(
+                  'Вставить из буфера',
+                  icon: Lu.clipboardPaste,
+                  kind: BtnKind.primary,
+                  height: 56,
+                  expand: true,
+                  busy: busy,
+                  onTap: _paste,
+                ),
+              ),
+              const SizedBox(height: Sp.md),
+              Appear(
+                index: 4,
+                enabled: anim,
+                child: TextField(
+                  controller: _url,
+                  keyboardType: TextInputType.url,
+                  textInputAction: TextInputAction.go,
+                  onSubmitted: (v) => widget.app.connect(v),
+                  style: Tx.body.copyWith(color: c.text),
+                  decoration: InputDecoration(
+                    hintText: 'или вставьте ссылку https://…',
+                    prefixIcon: const Icon(Lu.link, size: 18),
+                    suffixIcon: IconButton(
+                      tooltip: 'Подключить',
+                      icon: Icon(Lu.arrowRight, size: 18, color: c.text),
+                      onPressed: busy ? null : () => widget.app.connect(_url.text),
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(Rad.pill),
+                      borderSide: BorderSide.none,
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(Rad.pill),
+                      borderSide: BorderSide(color: c.accent.withValues(alpha: 0.5)),
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: Sp.xl, vertical: 18),
+                  ),
+                ),
+              ),
+              const SizedBox(height: Sp.lg),
+              Text(
+                'Приложение подключается только к вашему провайдеру',
+                textAlign: TextAlign.center,
+                style: Tx.sub.copyWith(color: c.faint, fontSize: 12),
+              ),
+            ],
+          ),
         ),
       ),
     );

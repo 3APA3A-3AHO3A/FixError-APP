@@ -201,7 +201,57 @@ class SubscriptionException implements Exception {
 /// поверх ставим то, что задаёт приложение (TUN через дескриптор, управление
 /// только с 127.0.0.1, без открытых портов). Результат — JSON, он же
 /// корректный YAML, поэтому ядро читает его как обычный config.yaml.
-String buildCoreConfig(String body, {required int controllerPort, required String secret}) {
+/// Настройки ядра из раздела «Общие». null — как в шаблоне провайдера.
+class CoreOptions {
+  const CoreOptions({
+    this.mode,
+    this.ipv6,
+    this.stack,
+    this.sniffer,
+    this.dns,
+    this.lan = false,
+    this.lanPort = 7890,
+    this.localProxyPort,
+    this.localProxyAuth,
+    this.geoAutoUpdate,
+    this.geoUpdateHours = 24,
+  });
+
+  /// rule, global, direct.
+  final String? mode;
+  final bool? ipv6;
+
+  /// gvisor, system, mixed.
+  final String? stack;
+  final bool? sniffer;
+
+  /// Свои DNS-серверы (DoH), null — как у провайдера.
+  final List<String>? dns;
+
+  /// Прокси для других устройств в локальной сети, без пароля.
+  final bool lan;
+  final int lanPort;
+
+  /// Служебный прокси для самого приложения (внешний IP): только 127.0.0.1, с паролем.
+  final int? localProxyPort;
+  final String? localProxyAuth;
+  final bool? geoAutoUpdate;
+  final int geoUpdateHours;
+}
+
+/// Готовые DNS-серверы для раздела «Общие».
+const dnsPresets = <String, List<String>>{
+  'Cloudflare': ['https://1.1.1.1/dns-query', 'https://1.0.0.1/dns-query'],
+  'Google': ['https://8.8.8.8/dns-query', 'https://8.8.4.4/dns-query'],
+  'Quad9': ['https://9.9.9.9/dns-query', 'https://149.112.112.112/dns-query'],
+};
+
+String buildCoreConfig(
+  String body, {
+  required int controllerPort,
+  required String secret,
+  CoreOptions options = const CoreOptions(),
+}) {
   final Object? doc;
   try {
     doc = loadYaml(body);
@@ -228,6 +278,51 @@ String buildCoreConfig(String body, {required int controllerPort, required Strin
   }
   cfg['allow-lan'] = false;
   cfg['bind-address'] = '127.0.0.1';
+  final o = options;
+  final listeners = <Object?>[for (final l in (cfg['listeners'] as List? ?? const [])) l];
+  if (o.localProxyPort != null && o.localProxyAuth != null) {
+    final auth = o.localProxyAuth!.split(':');
+    listeners.add({
+      'name': 'fixerror-app',
+      'type': 'mixed',
+      'listen': '127.0.0.1',
+      'port': o.localProxyPort,
+      'users': [
+        {'username': auth.first, 'password': auth.length > 1 ? auth[1] : ''},
+      ],
+    });
+    // Иначе 127.0.0.1 пропускается без пароля и прокси доступен любому приложению.
+    cfg['skip-auth-prefixes'] = <String>[];
+  }
+  if (o.lan) {
+    listeners.add({'name': 'fixerror-lan', 'type': 'mixed', 'listen': '0.0.0.0', 'port': o.lanPort});
+  }
+  if (listeners.isNotEmpty) cfg['listeners'] = listeners;
+  if (o.mode != null) cfg['mode'] = o.mode;
+  if (o.ipv6 != null) cfg['ipv6'] = o.ipv6;
+  if (o.geoAutoUpdate != null) {
+    cfg['geo-auto-update'] = o.geoAutoUpdate;
+    cfg['geo-update-interval'] = o.geoUpdateHours;
+  }
+  if (o.sniffer != null) {
+    final sn = cfg['sniffer'] is Map ? Map<String, Object?>.from(cfg['sniffer'] as Map) : <String, Object?>{};
+    sn['enable'] = o.sniffer;
+    if (o.sniffer! && !sn.containsKey('sniff')) {
+      sn['sniff'] = {
+        'HTTP': {
+          'ports': [80, '8080-8880'],
+          'override-destination': true,
+        },
+        'TLS': {
+          'ports': [443, 8443],
+        },
+        'QUIC': {
+          'ports': [443, 8443],
+        },
+      };
+    }
+    cfg['sniffer'] = sn;
+  }
   cfg['external-controller'] = '127.0.0.1:$controllerPort';
   cfg['secret'] = secret;
   cfg['find-process-mode'] = 'off';
@@ -237,7 +332,7 @@ String buildCoreConfig(String body, {required int controllerPort, required Strin
 
   cfg['tun'] = {
     'enable': true,
-    'stack': 'gvisor',
+    'stack': o.stack ?? 'gvisor',
     'file-descriptor': 3,
     'mtu': 9000,
     'auto-route': false,
@@ -251,6 +346,8 @@ String buildCoreConfig(String body, {required int controllerPort, required Strin
   dns.putIfAbsent('enhanced-mode', () => 'fake-ip');
   dns.putIfAbsent('fake-ip-range', () => '198.18.0.1/16');
   dns.putIfAbsent('nameserver', () => ['https://1.1.1.1/dns-query', 'https://8.8.8.8/dns-query']);
+  if (o.dns != null) dns['nameserver'] = o.dns;
+  if (o.ipv6 != null) dns['ipv6'] = o.ipv6;
   cfg['dns'] = dns;
 
   return const JsonEncoder.withIndent('  ').convert(cfg);

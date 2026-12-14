@@ -245,9 +245,12 @@ class LocalState {
 
 /// REST API ядра (external-controller) на 127.0.0.1.
 class CoreApi {
-  CoreApi(this.port, this.secret, {String? testUrl}) : testUrl = testUrl ?? _testUrl;
+  CoreApi(this.port, this.secret, {String? testUrl, this.timeoutMs = 5000}) : testUrl = testUrl ?? _testUrl;
   final int port;
   final String secret;
+
+  /// Тайм-аут проверки задержки, мс.
+  final int timeoutMs;
 
   /// Адрес проверки задержки (провайдер может задать свой).
   final String testUrl;
@@ -277,11 +280,11 @@ class CoreApi {
         .get(
           _u(
             '/group/${Uri.encodeComponent(group)}/delay'
-            '?url=${Uri.encodeQueryComponent(testUrl)}&timeout=5000',
+            '?url=${Uri.encodeQueryComponent(testUrl)}&timeout=$timeoutMs',
           ),
           headers: _h,
         )
-        .timeout(const Duration(seconds: 15));
+        .timeout(Duration(milliseconds: timeoutMs + 10000));
     if (r.statusCode != 200) return const {};
     final m = jsonDecode(utf8.decode(r.bodyBytes)) as Map;
     return {for (final e in m.entries) e.key as String: (e.value as num).toInt()};
@@ -323,6 +326,22 @@ class CoreApi {
     return r.statusCode == 204 || r.statusCode == 200;
   }
 
+  /// Изменить настройки ядра на ходу (mode, ipv6 …), без перезапуска.
+  Future<bool> patchConfigs(Map<String, Object?> body) async {
+    final r = await http
+        .patch(_u('/configs'), headers: {..._h, 'Content-Type': 'application/json'}, body: jsonEncode(body))
+        .timeout(const Duration(seconds: 5));
+    return r.statusCode == 204 || r.statusCode == 200;
+  }
+
+  /// Скачать geo-файлы заново (адреса — из конфига).
+  Future<bool> updateGeo() async {
+    final r = await http
+        .post(_u('/configs/geo'), headers: {..._h, 'Content-Type': 'application/json'}, body: '{}')
+        .timeout(const Duration(seconds: 120));
+    return r.statusCode == 204 || r.statusCode == 200;
+  }
+
   /// Активные соединения.
   Future<List<Conn>> connections() async {
     final r = await http.get(_u('/connections'), headers: _h).timeout(const Duration(seconds: 3));
@@ -339,11 +358,11 @@ class CoreApi {
         .get(
           _u(
             '/proxies/${Uri.encodeComponent(proxy)}/delay'
-            '?url=${Uri.encodeQueryComponent(testUrl)}&timeout=5000',
+            '?url=${Uri.encodeQueryComponent(testUrl)}&timeout=$timeoutMs',
           ),
           headers: _h,
         )
-        .timeout(const Duration(seconds: 7));
+        .timeout(Duration(milliseconds: timeoutMs + 2000));
     return r.statusCode == 200 ? (jsonDecode(r.body) as Map)['delay'] as int? : null;
   }
 }
@@ -360,7 +379,27 @@ class Conn {
     required this.down,
     required this.start,
     this.process,
+    this.ruleName = '',
+    this.payload = '',
+    this.domain = '',
+    this.ip = '',
+    this.dnsMode = '',
   });
+
+  /// Правило без условия (DOMAIN-SUFFIX, GEOSITE, MATCH …) и само условие.
+  final String ruleName;
+  final String payload;
+
+  /// Домен (без порта) и адрес, куда он разрешился.
+  final String domain;
+  final String ip;
+  final String dnsMode;
+
+  /// Группа, куда отправило правило (последняя в цепочке).
+  String get group => chains.isEmpty ? '' : chains.last;
+
+  /// Куда в итоге ушло: от группы к серверу.
+  List<String> get route => chains.reversed.toList();
 
   final String id;
   final String host;
@@ -391,6 +430,11 @@ class Conn {
       down: (j['download'] as num?)?.toInt() ?? 0,
       start: DateTime.tryParse('${j['start'] ?? ''}'),
       process: (m['process'] as String?)?.isNotEmpty == true ? m['process'] as String : null,
+      ruleName: '${j['rule'] ?? ''}',
+      payload: rp,
+      domain: host,
+      ip: '${m['destinationIP'] ?? ''}',
+      dnsMode: '${m['dnsMode'] ?? ''}',
     );
   }
 }
