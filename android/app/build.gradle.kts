@@ -43,11 +43,23 @@ android {
         }
     }
 
+    // Постоянный тестовый ключ приходит из CI (секреты репозитория), чтобы новые
+    // сборки ставились поверх старых. Без него — отладочный ключ.
+    val fxKeystore = System.getenv("FX_KEYSTORE_FILE")?.takeIf { file(it).exists() }
+    signingConfigs {
+        if (fxKeystore != null) {
+            create("fixerror") {
+                storeFile = file(fxKeystore)
+                storePassword = System.getenv("FX_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("FX_KEY_ALIAS")
+                keyPassword = System.getenv("FX_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (fxKeystore != null) "fixerror" else "debug")
         }
     }
 }

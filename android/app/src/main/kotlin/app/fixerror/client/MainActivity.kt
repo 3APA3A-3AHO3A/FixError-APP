@@ -43,7 +43,11 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "status" -> result.success(
-                        mapOf("state" to FixVpnService.state, "pid" to FixVpnService.corePid)
+                        mapOf(
+                            "state" to FixVpnService.state,
+                            "pid" to FixVpnService.corePid,
+                            "since" to FixVpnService.since,
+                        )
                     )
                     else -> result.notImplemented()
                 }
