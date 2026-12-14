@@ -84,6 +84,8 @@ class FixVpnService : VpnService() {
         tun = pfd
 
         val pid = try {
+            // Часовой пояс телефона: без него Go в ядре пишет время журнала не в том поясе.
+            android.system.Os.setenv("TZ", java.util.TimeZone.getDefault().id, true)
             CoreProcess.nativeStart(
                 arrayOf(exe.path, "-d", home.path, "-f", config.path),
                 pfd.fd,

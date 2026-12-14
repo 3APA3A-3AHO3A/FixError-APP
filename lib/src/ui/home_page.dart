@@ -394,7 +394,7 @@ class _HomePageState extends State<HomePage> {
 }
 
 class GroupTile extends StatelessWidget {
-  const GroupTile({required this.group, required this.proxies, required this.onTap});
+  const GroupTile({super.key, required this.group, required this.proxies, required this.onTap});
   final ProxyNode group;
   final Map<String, ProxyNode> proxies;
   final VoidCallback onTap;

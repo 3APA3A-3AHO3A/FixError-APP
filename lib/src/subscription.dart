@@ -204,6 +204,8 @@ String buildCoreConfig(
   cfg['external-controller'] = '127.0.0.1:$controllerPort';
   cfg['secret'] = secret;
   cfg['find-process-mode'] = 'off';
+  // Пока приложение обкатываем: в журнале видны и ошибки соединений с серверами.
+  if (cfg['log-level'] == 'error' || cfg['log-level'] == 'silent') cfg['log-level'] = 'warning';
   cfg['profile'] = {'store-selected': true, 'store-fake-ip': true};
 
   cfg['tun'] = {
