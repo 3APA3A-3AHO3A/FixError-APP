@@ -734,6 +734,11 @@ class SettingsTab extends StatelessWidget {
         locked: !app.can('auto-connect'),
         trailing: Switch(value: app.autoConnect, onChanged: app.can('auto-connect') ? app.setAutoConnect : null),
       ),
+      _Item(
+        Icons.notifications_none_rounded,
+        'Уведомления провайдера',
+        trailing: Switch(value: app.notify, onChanged: app.setNotify),
+      ),
       if (app.shows('update'))
         _Item(
           Icons.update_rounded,

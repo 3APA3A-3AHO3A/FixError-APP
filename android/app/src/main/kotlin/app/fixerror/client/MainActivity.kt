@@ -20,6 +20,8 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         pendingLink = linkOf(intent)
+        ProviderCheckJob.schedule(this)
+        askNotifications()
         val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fixerror/core")
         channel = ch
         ch.setMethodCallHandler { call, result ->
@@ -76,6 +78,18 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    /** Android 13+: уведомления (VPN и провайдера) нужно разрешить; спрашиваем один раз. */
+    private fun askNotifications() {
+        if (Build.VERSION.SDK_INT < 33) return
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return
+        val sp = getSharedPreferences("app", MODE_PRIVATE)
+        if (sp.getBoolean("notifyAsked", false)) return
+        sp.edit().putBoolean("notifyAsked", true).apply()
+        requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFY)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -142,5 +156,6 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val REQ_VPN = 1
+        private const val REQ_NOTIFY = 2
     }
 }

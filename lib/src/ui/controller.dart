@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -92,6 +93,45 @@ class AppController extends ChangeNotifier {
     return (local?.prefs['autoConnect'] as bool?) ?? policy.autoConnect ?? false;
   }
 
+  /// Уведомления провайдера в фоне (объявления, срок, трафик).
+  bool get notify => (local?.prefs['notify'] as bool?) ?? true;
+
+  void setNotify(bool v) {
+    if (local == null) return;
+    local!.prefs = {...local!.prefs, 'notify': v};
+    notifyListeners();
+  }
+
+  /// Что проверять фоновой задаче Android: адрес активной подписки и
+  /// заголовки запроса. Текущее объявление отмечаем как уже показанное.
+  void _writeNotifyTarget() {
+    final l = local;
+    if (l == null) return;
+    try {
+      final target = File('${l.home}/notify-target.json');
+      final p = l.active;
+      if (p == null) {
+        if (target.existsSync()) target.deleteSync();
+        return;
+      }
+      target.writeAsStringSync(
+        jsonEncode({
+          'url': p.url,
+          'title': policy.brandName ?? info?.title ?? '',
+          'headers': requestHeaders(hwid: l.hwid, os: 'Android'),
+        }),
+      );
+      final stateFile = File('${l.home}/notify-state.json');
+      final state = stateFile.existsSync()
+          ? Map<String, Object?>.from(jsonDecode(stateFile.readAsStringSync()) as Map)
+          : <String, Object?>{};
+      state['announce'] = info?.announce ?? '';
+      stateFile.writeAsStringSync(jsonEncode(state));
+    } on Object {
+      // фоновая проверка просто пропустит раз
+    }
+  }
+
   void setAutoConnect(bool v) {
     if (!can('auto-connect') || local == null) return;
     local!.prefs = {...local!.prefs, 'autoConnect': v};
@@ -125,6 +165,7 @@ class AppController extends ChangeNotifier {
     final saved = local!.subscriptionInfo; // заодно переносит старую подписку в профили
     if (saved != null) info = SubscriptionInfo.fromJson(saved);
     _loadOffline();
+    _writeNotifyTarget();
     notifyListeners();
     CoreChannel.onLink(_onLink);
     final first = await CoreChannel.takeLink();
@@ -263,6 +304,7 @@ class AppController extends ChangeNotifier {
     File(path).writeAsStringSync(config);
     info = sub.info;
     _applySplit();
+    _writeNotifyTarget();
     if (running) {
       await api?.reload(path);
       await loadProxies();
@@ -318,6 +360,7 @@ class AppController extends ChangeNotifier {
     final p = l.active!;
     info = p.info == null ? null : SubscriptionInfo.fromJson(p.info!);
     _loadOffline();
+    _writeNotifyTarget();
     notifyListeners();
     final cached = File(l.profileConfig(id));
     if (cached.existsSync() && running) {
@@ -371,6 +414,7 @@ class AppController extends ChangeNotifier {
     if (wasActive && (running || state == 'starting')) await CoreChannel.stop();
     l.removeProfile(id);
     Selections(l.home).remove(id);
+    _writeNotifyTarget();
     if (wasActive) {
       final p = l.active;
       info = p?.info == null ? null : SubscriptionInfo.fromJson(p!.info!);
