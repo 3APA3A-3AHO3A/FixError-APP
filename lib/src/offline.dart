@@ -52,12 +52,18 @@ class OfflineConfig {
       if (g['include-all'] == true || g['include-all-proxies'] == true) {
         all = [...all, ...names.where((n) => !all.contains(n))];
       }
-      final filter = g['filter'];
-      if (filter is String && filter.isNotEmpty) {
-        final re = RegExp(filter);
+      // Как в ядре: filter и exclude-filter — несколько выражений через «`»,
+      // группы и DIRECT/REJECT они не трогают. Панель Remnawave вставляет в группу
+      // все хосты, а лишние отсекает exclude-filter (страны в шаблонах).
+      final keep = _patterns(g['filter']);
+      final drop = _patterns(g['exclude-filter']);
+      if (keep.isNotEmpty || drop.isNotEmpty) {
         all = [
           for (final m in all)
-            if (groupNames.contains(m) || _builtin(m) || re.hasMatch(m)) m,
+            if (groupNames.contains(m) ||
+                _builtin(m) ||
+                ((keep.isEmpty || keep.any((r) => r.hasMatch(m))) && !drop.any((r) => r.hasMatch(m))))
+              m,
         ];
       }
       for (final m in all) {
@@ -75,6 +81,20 @@ class OfflineConfig {
     }
     proxies['GLOBAL'] = ProxyNode(name: 'GLOBAL', type: 'Selector', all: order, hidden: true);
     return OfflineConfig._(proxies, endpoints);
+  }
+
+  static List<RegExp> _patterns(Object? v) {
+    if (v is! String || v.isEmpty) return const [];
+    final out = <RegExp>[];
+    for (final p in v.split('`')) {
+      if (p.isEmpty) continue;
+      try {
+        out.add(RegExp(p));
+      } on FormatException {
+        // выражение, которое Dart не понимает, просто не применяем
+      }
+    }
+    return out;
   }
 
   static bool _builtin(String n) => n == 'DIRECT' || n == 'REJECT' || n == 'REJECT-DROP' || n == 'PASS';

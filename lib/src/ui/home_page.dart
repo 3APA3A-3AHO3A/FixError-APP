@@ -9,6 +9,7 @@ import '../core.dart';
 import '../news.dart';
 import 'controller.dart';
 import 'icons.dart';
+import 'qr_scan.dart';
 import 'profiles_page.dart';
 import 'servers.dart';
 import 'settings_page.dart';
@@ -89,11 +90,7 @@ class _HomePageState extends State<HomePage> {
       },
     );
     if (ok != true) return;
-    if (app.running) {
-      await app.addProfile(url);
-    } else {
-      await app.connect(url);
-    }
+    await app.importSubscription(url);
   }
 
   @override
@@ -144,16 +141,18 @@ class _HomePageState extends State<HomePage> {
             Positioned.fill(
               child: IgnorePointer(
                 ignoring: i != _tab,
-                child: TickerMode(
-                  enabled: i == _tab,
-                  child: AnimatedOpacity(
-                    opacity: i == _tab ? 1 : 0,
-                    duration: i == _tab ? Dur.base : Dur.fast,
+                // Анимация проявления снаружи TickerMode: иначе у уходящей вкладки
+                // она замирает на полпути и вкладка остаётся видна под новой.
+                child: AnimatedOpacity(
+                  opacity: i == _tab ? 1 : 0,
+                  duration: i == _tab ? Dur.base : Dur.fast,
+                  curve: Dur.out,
+                  child: AnimatedSlide(
+                    offset: i == _tab ? Offset.zero : const Offset(0, 0.015),
+                    duration: Dur.base,
                     curve: Dur.out,
-                    child: AnimatedSlide(
-                      offset: i == _tab ? Offset.zero : const Offset(0, 0.015),
-                      duration: Dur.base,
-                      curve: Dur.out,
+                    child: TickerMode(
+                      enabled: i == _tab,
                       child: SafeArea(bottom: false, child: pages[i]),
                     ),
                   ),
@@ -507,6 +506,55 @@ class ProviderPanel extends StatelessWidget {
   const ProviderPanel({super.key, required this.app});
   final AppController app;
 
+  /// Сколько кнопок видно сразу; остальные в «Ещё».
+  static const _visible = 3;
+
+  /// Кнопки провайдера: главная (пополнить или продлить) выделена, одна ссылка —
+  /// одна кнопка, лишнее уходит в «Ещё».
+  static List<Widget> _chips(BuildContext context, AppController app) {
+    final info = app.info;
+    final p = app.policy;
+    final topup = app.topup;
+    final left = app.daysLeft;
+    final all = <ProviderLink>[
+      if (topup != null)
+        ProviderLink(topup.text, topup.url, Lu.wallet, primary: true)
+      else if (p.renewUrl != null && left != null && left <= 7)
+        ProviderLink('Продлить', p.renewUrl!, Lu.creditCard, primary: true),
+      if (info?.webPage != null) ProviderLink('Кабинет', info!.webPage!, Lu.circleUserRound),
+      if (info?.supportUrl != null) ProviderLink('Поддержка', info!.supportUrl!, Lu.headphones),
+      for (final b in p.buttons) ProviderLink(b.text, b.url, b.icon == null ? linkIcon(b.url) : buttonIcon(b.icon)),
+    ];
+    final links = dedupeLinks(all);
+    final shown = links.length <= _visible + 1 ? links : links.take(_visible).toList();
+    final rest = links.skip(shown.length).toList();
+    return [
+      for (final l in shown) ChipBtn(l.text, icon: l.icon, primary: l.primary, onTap: () => openUrl(l.url)),
+      if (rest.isNotEmpty) ChipBtn('Ещё', icon: Lu.ellipsis, onTap: () => _more(context, rest)),
+    ];
+  }
+
+  static Future<void> _more(BuildContext context, List<ProviderLink> links) => showModalBottomSheet<void>(
+    context: context,
+    useSafeArea: true,
+    builder: (ctx) => Padding(
+      padding: const EdgeInsets.fromLTRB(Sp.lg, 0, Sp.lg, Sp.xl),
+      child: Group(
+        children: [
+          for (final l in links)
+            Row2(
+              l.text,
+              icon: l.icon,
+              onTap: () {
+                Navigator.pop(ctx);
+                openUrl(l.url);
+              },
+            ),
+        ],
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final c = context.fx;
@@ -518,19 +566,11 @@ class ProviderPanel extends StatelessWidget {
     final used = info?.used ?? 0;
     final share = total > 0 ? used / total : 0.0;
     final announce = (info?.announce?.trim().isNotEmpty ?? false) ? info!.announce!.trim() : p.description;
-    final topup = app.topup;
     final profiles = app.profiles;
     final active = profiles.indexWhere((e) => e.id == app.activeProfileId);
     final daysColor = left == null ? c.muted : (left <= 3 ? c.bad : (left <= 7 ? c.warn : c.muted));
     final plan = p.brandName != null && info?.title != null && info!.title != p.brandName ? info.title! : null;
-    final chips = <Widget>[
-      if (topup != null) ChipBtn(topup.text, icon: Lu.wallet, primary: true, onTap: () => openUrl(topup.url)),
-      if (info?.webPage != null) ChipBtn('Кабинет', icon: Lu.userRound, onTap: () => openUrl(info!.webPage!)),
-      if (info?.supportUrl != null) ChipBtn('Поддержка', icon: Lu.send, onTap: () => openUrl(info!.supportUrl!)),
-      if (topup == null && p.renewUrl != null && left != null && left <= 7)
-        ChipBtn('Продлить', icon: Lu.creditCard, onTap: () => openUrl(p.renewUrl!)),
-      for (final b in p.buttons) ChipBtn(b.text, icon: buttonIcon(b.icon), onTap: () => openUrl(b.url)),
-    ];
+    final chips = _chips(context, app);
     final meta = [
       if (info?.expire != null) 'до ${dateRu(info!.expire!.toLocal()).substring(0, 5)}',
       if (info?.updatedAt != null) ago(info!.updatedAt),
@@ -1098,12 +1138,19 @@ class _OnboardingPageState extends State<OnboardingPage> {
     super.dispose();
   }
 
+  Future<void> _scan() async {
+    final text = await scanQr(context);
+    if (text == null || !mounted) return;
+    setState(() => _url.text = text);
+    await widget.app.importSubscription(text);
+  }
+
   Future<void> _paste() async {
     final d = await Clipboard.getData(Clipboard.kTextPlain);
     final text = d?.text?.trim();
     if (text == null || text.isEmpty) return;
     setState(() => _url.text = text);
-    await widget.app.connect(text);
+    await widget.app.importSubscription(text);
   }
 
   @override
@@ -1163,6 +1210,21 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   onTap: _paste,
                 ),
               ),
+              if (canScanQr) ...[
+                const SizedBox(height: Sp.sm),
+                Appear(
+                  index: 3,
+                  enabled: anim,
+                  child: Btn(
+                    'Сканировать QR-код',
+                    icon: Lu.qrCode,
+                    kind: BtnKind.tonal,
+                    height: 52,
+                    expand: true,
+                    onTap: busy ? null : _scan,
+                  ),
+                ),
+              ],
               const SizedBox(height: Sp.md),
               Appear(
                 index: 4,
@@ -1171,7 +1233,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   controller: _url,
                   keyboardType: TextInputType.url,
                   textInputAction: TextInputAction.go,
-                  onSubmitted: (v) => widget.app.connect(v),
+                  onSubmitted: (v) => widget.app.importSubscription(v),
                   style: Tx.body.copyWith(color: c.text),
                   decoration: InputDecoration(
                     hintText: 'или вставьте ссылку https://…',
@@ -1179,7 +1241,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     suffixIcon: IconButton(
                       tooltip: 'Подключить',
                       icon: Icon(Lu.arrowRight, size: 18, color: c.text),
-                      onPressed: busy ? null : () => widget.app.connect(_url.text),
+                      onPressed: busy ? null : () => widget.app.importSubscription(_url.text),
                     ),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(Rad.pill),

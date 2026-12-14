@@ -1111,6 +1111,36 @@ IconData groupIconFor(String name) {
 }
 
 /// Иконка своей кнопки провайдера по имени из заголовка.
+/// Кнопка провайдера: текст, ссылка, иконка.
+class ProviderLink {
+  const ProviderLink(this.text, this.url, this.icon, {this.primary = false});
+  final String text;
+  final String url;
+  final IconData icon;
+  final bool primary;
+}
+
+/// Убрать повторы: одна ссылка (без учёта схемы, регистра и «/» в конце) или
+/// одно название — одна кнопка. Остаётся первая, порядок сохраняется.
+List<ProviderLink> dedupeLinks(List<ProviderLink> links) {
+  String key(String u) =>
+      u.trim().toLowerCase().replaceFirst(RegExp(r'^https?://(www\.)?'), '').replaceFirst(RegExp(r'/+$'), '');
+  final urls = <String>{};
+  final names = <String>{};
+  return [
+    for (final l in links)
+      if (urls.add(key(l.url)) & names.add(l.text.trim().toLowerCase())) l,
+  ];
+}
+
+/// Иконка по адресу, если провайдер её не задал.
+IconData linkIcon(String url) {
+  final u = url.toLowerCase();
+  if (u.startsWith('mailto:')) return Lu.mail;
+  if (u.contains('t.me/') || u.startsWith('tg:')) return Lu.send;
+  return Lu.externalLink;
+}
+
 IconData buttonIcon(String? name) => switch (name?.toLowerCase()) {
   'chat' || 'support' => Lu.messageCircle,
   'send' || 'telegram' || 'channel' => Lu.send,

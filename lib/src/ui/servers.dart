@@ -17,9 +17,7 @@ class ServersTab extends StatefulWidget {
 }
 
 class _ServersTabState extends State<ServersTab> {
-  final _open = <String>{};
   bool _byPing = false;
-  bool _init = false;
 
   AppController get app => widget.app;
 
@@ -27,10 +25,6 @@ class _ServersTabState extends State<ServersTab> {
   Widget build(BuildContext context) {
     final c = context.fx;
     final groups = visibleGroups(app.proxies);
-    if (!_init && groups.isNotEmpty) {
-      _open.add(groups.first.name);
-      _init = true;
-    }
     final testing = groups.any((g) => g.all.any(app.isPinging));
     return ListView(
       padding: const EdgeInsets.fromLTRB(Sp.page, 0, Sp.page, 120),
@@ -72,9 +66,9 @@ class _ServersTabState extends State<ServersTab> {
             child: GroupCard(
               app: app,
               group: g,
-              open: _open.contains(g.name),
+              open: app.openGroups.contains(g.name),
               byPing: _byPing,
-              onToggle: () => setState(() => _open.contains(g.name) ? _open.remove(g.name) : _open.add(g.name)),
+              onToggle: () => app.toggleGroup(g.name),
             ),
           ),
           const SizedBox(height: Sp.sm),

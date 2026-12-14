@@ -4,6 +4,8 @@ import 'package:fixerror/src/news.dart';
 import 'package:fixerror/src/policy.dart';
 import 'package:fixerror/src/subscription.dart';
 import 'package:fixerror/src/ui/controller.dart';
+import 'package:fixerror/src/ui/widgets.dart';
+import 'package:flutter/widgets.dart' show IconData;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -209,5 +211,15 @@ void main() {
     }).policy;
     expect(own.brandName, 'Мой', reason: 'свой заголовок важнее совместимого');
     expect(own.splitMode, 'only');
+  });
+
+  test('кнопки провайдера: одна ссылка — одна кнопка', () {
+    final l = dedupeLinks(const [
+      ProviderLink('Кабинет', 'https://example.org/lk', IconData(1)),
+      ProviderLink('Личный кабинет', 'http://www.example.org/lk/', IconData(2)),
+      ProviderLink('Канал', 'https://t.me/x', IconData(3)),
+      ProviderLink('канал', 'https://t.me/y', IconData(4)),
+    ]);
+    expect(l.map((e) => e.text), ['Кабинет', 'Канал']);
   });
 }

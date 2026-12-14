@@ -156,6 +156,19 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// Раскрытые группы на вкладке «Серверы»: по умолчанию все свёрнуты,
+  /// выбор человека запоминается.
+  Set<String> get openGroups => {for (final g in (local?.prefs['openGroups'] as List? ?? const [])) '$g'};
+
+  void toggleGroup(String name) {
+    final l = local;
+    if (l == null) return;
+    final open = openGroups;
+    if (!open.remove(name)) open.add(name);
+    l.prefs = {...l.prefs, 'openGroups': open.toList()};
+    notifyListeners();
+  }
+
   void setAutoConnect(bool v) {
     if (!can('auto-connect') || local == null) return;
     local!.prefs = {...local!.prefs, 'autoConnect': v};
@@ -725,6 +738,23 @@ class AppController extends ChangeNotifier {
     await refresh();
   }
 
+  /// Вставили ссылку (поле, буфер, ссылка fixerror://): подписка добавляется
+  /// и скачивается. Подключение только по кнопке или если провайдер включил
+  /// fixerror-auto-connect.
+  Future<bool> importSubscription(String url) async {
+    if (busy) return false;
+    busy = true;
+    notifyListeners();
+    try {
+      final ok = await addProfile(url);
+      if (ok && !running && state != 'starting' && autoConnect) unawaited(connect());
+      return ok;
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
   /// Добавить подписку. Новая становится активной.
   Future<bool> addProfile(String url) async {
     final l = local;
@@ -855,7 +885,7 @@ class AppController extends ChangeNotifier {
     final l = local;
     if (l == null) return;
     if (!hasSubscription) {
-      await connect(u);
+      await importSubscription(u);
       return;
     }
     if (!can('subscription') && u != subscriptionUrl) {

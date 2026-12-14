@@ -5,6 +5,7 @@ import '../subscription.dart';
 import 'controller.dart';
 import 'home_page.dart' show ProviderLogo;
 import 'icons.dart';
+import 'qr_scan.dart';
 import 'theme.dart';
 import 'tools_pages.dart';
 import 'widgets.dart';
@@ -187,14 +188,28 @@ Future<void> addProfileSheet(BuildContext context, AppController app, {String? i
               style: Tx.body.copyWith(color: c.text),
               decoration: InputDecoration(
                 hintText: 'https://…',
-                suffixIcon: IconButton(
-                  tooltip: 'Вставить',
-                  icon: Icon(Lu.clipboardPaste, size: 18, color: c.text),
-                  onPressed: () async {
-                    final d = await Clipboard.getData(Clipboard.kTextPlain);
-                    final t = d?.text?.trim();
-                    if (t != null && t.isNotEmpty) ctl.text = t;
-                  },
+                suffixIcon: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (canScanQr)
+                      IconButton(
+                        tooltip: 'Сканировать QR-код',
+                        icon: Icon(Lu.qrCode, size: 18, color: c.text),
+                        onPressed: () async {
+                          final t = await scanQr(ctx);
+                          if (t != null && t.isNotEmpty) ctl.text = t;
+                        },
+                      ),
+                    IconButton(
+                      tooltip: 'Вставить',
+                      icon: Icon(Lu.clipboardPaste, size: 18, color: c.text),
+                      onPressed: () async {
+                        final d = await Clipboard.getData(Clipboard.kTextPlain);
+                        final t = d?.text?.trim();
+                        if (t != null && t.isNotEmpty) ctl.text = t;
+                      },
+                    ),
+                  ],
                 ),
               ),
             ),

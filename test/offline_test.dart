@@ -39,4 +39,26 @@ void main() {
   test('битый конфиг не падает', () {
     expect(OfflineConfig.parse('- a\n- b').proxies, isEmpty);
   });
+
+  test('страна из шаблона Remnawave: exclude-filter отсекает чужие хосты', () {
+    const y = '''
+proxies:
+  - {name: "🇸🇪 Швеция 2", type: vless, server: a.example.org, port: 443}
+  - {name: "🇫🇮 Финляндия 1", type: vless, server: b.example.org, port: 443}
+  - {name: "🇩🇪 Германия 1", type: vless, server: c.example.org, port: 443}
+proxy-groups:
+  - name: 🇫🇮 Финляндия
+    type: fallback
+    proxies: ["🇸🇪 Швеция 2", "🇫🇮 Финляндия 1", "🇩🇪 Германия 1"]
+    exclude-filter: '^(?!.*(Финляндия)).*\$'
+  - name: Без России
+    type: select
+    include-all: true
+    exclude-filter: 'Россия`Германия'
+''';
+    final c = OfflineConfig.parse(y);
+    expect(c.proxies['🇫🇮 Финляндия']!.all, ['🇫🇮 Финляндия 1']);
+    expect(c.proxies['🇫🇮 Финляндия']!.now, '🇫🇮 Финляндия 1');
+    expect(c.proxies['Без России']!.all, ['🇸🇪 Швеция 2', '🇫🇮 Финляндия 1']);
+  });
 }
