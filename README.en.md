@@ -1,55 +1,54 @@
-<p align="center">
-  <img src="docs/banner.en.svg" alt="FixError — VPN client for Remnawave subscriptions, mihomo core" width="100%">
-</p>
+<div align="center">
 
-<p align="center">
-  <a href="https://github.com/3APA3A-3AHO3A/FixError-releases/releases/tag/android-test"><img alt="release" src="https://img.shields.io/github/v/release/3APA3A-3AHO3A/FixError-releases?include_prereleases&label=release&color=1f6feb"></a>
-  <a href="https://github.com/3APA3A-3AHO3A/FixError-APP/actions/workflows/app.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/3APA3A-3AHO3A/FixError-APP/app.yml?branch=main&label=CI"></a>
-  <img alt="platforms" src="https://img.shields.io/badge/platforms-Android%20%C2%B7%20Windows%20(soon)-3fb950">
-  <a href="https://github.com/remnawave"><img alt="Remnawave" src="https://img.shields.io/badge/Remnawave-3.x-0e8a9e"></a>
-  <a href="https://github.com/3APA3A-3AHO3A/FixError-core"><img alt="core" src="https://img.shields.io/badge/core-Prizrak--Core%20(mihomo)-8957e5"></a>
-  <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-all%20rights%20reserved-6e7681"></a>
-</p>
+<img src="docs/logo.png" width="112" alt="FixError">
 
-<p align="center">
-  <a href="https://github.com/3APA3A-3AHO3A/FixError-releases/releases/tag/android-test">⬇️ Download</a> &nbsp;·&nbsp; <a href="#features">✨ Features</a> &nbsp;·&nbsp; <a href="#for-providers">🧭 For providers</a> &nbsp;·&nbsp; <a href="#privacy">🙈 Privacy</a> &nbsp;·&nbsp; <a href="https://fixerror-app.gitbook.io/docs/en">📖 Docs</a> &nbsp;·&nbsp; <a href="README.md">🇷🇺 Русский</a>
-</p>
+# FixError
 
-**FixError** is a VPN client for subscriptions from [Remnawave](https://github.com/remnawave) panels and any other panel that serves a mihomo config. Paste the link, tap “Connect”, done. Name, traffic, expiry and announcements come from your provider.
+A VPN client for Remnawave subscriptions on the Prizrak-Core core. App source.
 
-> [!TIP]
-> **Quick start.** Download an APK from the [test build](https://github.com/3APA3A-3AHO3A/FixError-releases/releases/tag/android-test) (`arm64` fits almost every phone), install it, paste your subscription link and tap “Connect”.
+[Русский](README.md) · [Docs](https://fixerror-app.gitbook.io/docs/en) · [Core](https://github.com/3APA3A-3AHO3A/FixError-core)
 
-> [!IMPORTANT]
-> **Early version.** This is a prototype for Android 7 and newer. Windows, quick settings tile, split tunnelling and provider notifications are in progress.
+<br>
 
-## How it looks
+<a href="https://github.com/3APA3A-3AHO3A/FixError-releases/releases/tag/android-test"><img alt="Download for Android" src="https://img.shields.io/badge/Android-download%20APK-0FB37A?style=for-the-badge&logo=android&logoColor=white"></a>
+&nbsp;
+<img alt="Windows coming soon" src="https://img.shields.io/badge/Windows-coming%20soon-3d4450?style=for-the-badge">
 
-<p align="center">
-  <img src="docs/demo.en.svg" alt="Subscription with name, traffic and expiry, a Disconnect button, connected status" width="100%">
-</p>
+<br><br>
+
+<img src="docs/screens/home-dark.png" width="30%" alt="Home">
+&nbsp;
+<img src="docs/screens/servers-dark.png" width="30%" alt="Servers">
+&nbsp;
+<img src="docs/screens/settings-dark.png" width="30%" alt="Settings">
+
+</div>
 
 ## Features
 
-- **One button.** Subscription link, “Connect”, pick a server. No manual protocol setup.
-- **Modern core.** [Prizrak-Core](https://github.com/legiz-ru/Prizrak-Core), a mihomo fork: VLESS REALITY, XHTTP, Hysteria2 and fresh browser TLS fingerprints.
-- **Your provider’s subscription.** Name, traffic, expiry, announcements and support come from standard subscription headers.
-- **Any provider.** Works with the standard Remnawave response rules; no app-specific rules needed.
-- **Nothing extra leaves the device.** The app talks only to your provider.
-- **Coming:** Windows, tile and widget, split tunnelling, expiry and traffic notifications, Android TV.
+- **One button:** a subscription link, Connect, pick a server. No protocol setup.
+- **Your provider's look:** name, logo, traffic, expiry, announcements and support buttons from the subscription headers.
+- **Modern core** [Prizrak-Core](https://github.com/legiz-ru/Prizrak-Core): VLESS REALITY, XHTTP, Hysteria2.
+- **Servers with ping,** split tunneling, a quick settings tile, light and dark themes.
 
 ## For providers
 
-FixError identifies itself as `mihomo/<core version> FixError/<version> (<OS>)`. The standard Remnawave rule for mihomo clients recognises it, and `FixError/` lets you single the client out in its own rule if you wish. If the panel still returns something other than mihomo, the app retries the subscription URL with `/mihomo` appended.
-
-The app sends `x-hwid`, so the panel's device limit works as usual.
+The app identifies itself as `mihomo/<core> FixError/<version> (<OS>)`, so the standard Remnawave rule for mihomo works unchanged. Devices are counted by `x-hwid`. All subscription headers are listed in the [docs](https://fixerror-app.gitbook.io/docs/en/for-providers/headers).
 
 ## Privacy
 
-- The app connects only to your provider: the subscription and its servers. The app has no servers of its own.
-- No analytics, ads or data collection.
-- The core is controlled only from this device (`127.0.0.1`, with a random key).
+The app talks only to your provider. No analytics, no ads, no servers of our own. The core is controlled only from the device (`127.0.0.1`, random key).
 
-## Core and license
+## License
 
-The app's code is closed, all rights reserved (see [LICENSE](LICENSE)). The core is a separate GPL-3.0 program; its source, our patches and builds live in [FixError-core](https://github.com/3APA3A-3AHO3A/FixError-core).
+The app code is closed, all rights reserved ([LICENSE](LICENSE)). The core is distributed separately under GPL-3.0, source in [FixError-core](https://github.com/3APA3A-3AHO3A/FixError-core).
+
+<details>
+<summary>Build</summary>
+
+```bash
+tool/fetch-core.sh                      # core from a FixError-core release (tool/core.env)
+flutter build apk --release --split-per-abi
+```
+
+</details>

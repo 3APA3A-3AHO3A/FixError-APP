@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="200" viewBox="0 0 1120 200" font-family="-apple-system, &quot;Segoe UI&quot;, &quot;Noto Sans&quot;, Helvetica, Arial, sans-serif">
-<rect x="1" y="1" width="1118" height="198" rx="16" fill="#151b23" stroke="#30363d" stroke-width="2"/>
-<text x="34" y="56" font-size="26" font-weight="700" fill="#e6edf3">Your VPN</text>
-<text x="34" y="90" font-size="20" fill="#9198a1">Traffic 12.4 of 100 GB · until Dec 31</text>
-<rect x="34" y="104" width="420" height="8" rx="4" fill="#30363d"/><rect x="34" y="104" width="52" height="8" rx="4" fill="#3fb950"/>
-<text x="34" y="146" font-size="20" fill="#3fb950">● connected · server “Netherlands”</text>
-<rect x="760" y="40" width="320" height="72" rx="36" fill="#1f6feb"/><text x="920" y="85" text-anchor="middle" font-size="26" font-weight="600" fill="#fff">Disconnect</text>
-<text x="34" y="182" font-size="17" fill="#9198a1">↳ subscription pasted as a link · name, traffic and expiry come from the provider</text>
-</svg>
