@@ -232,20 +232,7 @@ class SettingsTab extends StatelessWidget {
                 style: Tx.para.copyWith(color: c.muted),
               ),
               const SizedBox(height: Sp.xl),
-              if (app.canSelfUpdate) ...[
-                Btn(
-                  'Проверить обновления',
-                  icon: Lu.refreshCw,
-                  expand: true,
-                  onTap: () async {
-                    final m = await app.checkAppUpdate();
-                    if (ctx.mounted) {
-                      ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(m)));
-                    }
-                  },
-                ),
-                const SizedBox(height: Sp.sm),
-              ],
+              if (app.canSelfUpdate) ...[_UpdateCheck(app: app), const SizedBox(height: Sp.sm)],
               Btn('Документация', icon: Lu.circleHelp, expand: true, onTap: () => openUrl(docsUrl)),
               const SizedBox(height: Sp.sm),
               Btn(
@@ -746,4 +733,54 @@ class ResourcesPage extends StatelessWidget {
       ],
     );
   });
+}
+
+/// «Проверить обновления» в окне «О программе»: итог пишется прямо под кнопкой
+/// (снэкбар прятался под шторкой).
+class _UpdateCheck extends StatefulWidget {
+  const _UpdateCheck({required this.app});
+  final AppController app;
+
+  @override
+  State<_UpdateCheck> createState() => _UpdateCheckState();
+}
+
+class _UpdateCheckState extends State<_UpdateCheck> {
+  String? _result;
+  bool _busy = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.fx;
+    return Column(
+      children: [
+        Btn(
+          'Проверить обновления',
+          icon: Lu.refreshCw,
+          expand: true,
+          busy: _busy,
+          onTap: _busy
+              ? null
+              : () async {
+                  setState(() => _busy = true);
+                  final m = await widget.app.checkAppUpdate();
+                  if (mounted) {
+                    setState(() {
+                      _busy = false;
+                      _result = m;
+                    });
+                  }
+                },
+        ),
+        if (_result != null) ...[
+          const SizedBox(height: Sp.xs),
+          Text(
+            _result!,
+            textAlign: TextAlign.center,
+            style: Tx.sub.copyWith(color: c.muted),
+          ),
+        ],
+      ],
+    );
+  }
 }

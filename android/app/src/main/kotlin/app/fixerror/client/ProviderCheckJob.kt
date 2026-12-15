@@ -192,7 +192,7 @@ class ProviderCheckJob : JobService() {
             null
         }
 
-        private fun notify(ctx: Context, id: Int, title: String, text: String, link: String?) {
+        fun notify(ctx: Context, id: Int, title: String, text: String, link: String?) {
             val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
             if (Build.VERSION.SDK_INT >= 26) {
                 nm.createNotificationChannel(
