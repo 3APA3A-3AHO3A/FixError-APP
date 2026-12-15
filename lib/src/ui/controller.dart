@@ -234,7 +234,8 @@ class AppController extends ChangeNotifier {
   Future<void> setSniffer(bool v) => _setCore('sniffer', v);
 
   /// gvisor, system, mixed.
-  String get stack => _pref<String>('stack') ?? 'gvisor';
+  /// На Android только gVisor (system и mixed там не пропускают трафик, см. настройки).
+  String get stack => Platform.isAndroid ? 'gvisor' : _pref<String>('stack') ?? 'gvisor';
   Future<void> setStack(String v) => _setCore('stack', v);
 
   bool get ipv6 => _pref<bool>('ipv6') ?? false;
@@ -592,7 +593,12 @@ class AppController extends ChangeNotifier {
   /// Сколько дней осталось (null — бессрочно).
   int? get daysLeft {
     final exp = info?.expire;
-    return exp == null ? null : (exp.difference(DateTime.now().toUtc()).inHours / 24).ceil();
+    if (exp == null) return null;
+    // Целые оставшиеся сутки, как считает панель («Осталось 4 дн.» при 4,5 суток);
+    // последние часы считаем за день, чтобы не написать «истекла» раньше времени.
+    final left = exp.difference(DateTime.now().toUtc());
+    if (left.isNegative) return 0;
+    return left.inHours < 24 ? 1 : left.inDays;
   }
 
   /// Окно «скоро закончится»: подписка (fixerror-topup-days, по умолчанию 3 дня)
@@ -946,7 +952,10 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _fail(String msg) {
+  void _fail(String raw) {
+    // Адрес подписки — секрет (по нему подписку может забрать кто угодно):
+    // в тексте ошибки его не показываем.
+    final msg = raw.replaceAll(RegExp(r'''(https?|wss?)://[^\s'",)]+'''), 'адрес подписки');
     if (_lastError == msg) return;
     _lastError = msg;
     error = msg;

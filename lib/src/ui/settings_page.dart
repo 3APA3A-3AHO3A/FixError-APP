@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
@@ -445,27 +447,30 @@ class GeneralPage extends StatelessWidget {
         const SectionLabel('Сеть'),
         Group(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Sp.md, Sp.md, Sp.md, Sp.md),
-              child: Row(
-                children: [
-                  const IconBox(Lu.network),
-                  const SizedBox(width: Sp.md + 4),
-                  Expanded(
-                    child: Text('Стек TUN', style: Tx.body.copyWith(color: c.text)),
-                  ),
-                  SizedBox(
-                    width: 186,
-                    child: Segmented<String>(
-                      dense: true,
-                      items: const [('gvisor', 'gVisor'), ('system', 'System'), ('mixed', 'Mixed')],
-                      value: app.stack,
-                      onChanged: app.setStack,
+            // На Android работает только gVisor: ядро — отдельный процесс, исключённый
+            // из VPN, и стеки system/mixed не поднимают свой слушатель на адресе TUN.
+            if (!Platform.isAndroid)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Sp.md, Sp.md, Sp.md, Sp.md),
+                child: Row(
+                  children: [
+                    const IconBox(Lu.network),
+                    const SizedBox(width: Sp.md + 4),
+                    Expanded(
+                      child: Text('Стек TUN', style: Tx.body.copyWith(color: c.text)),
                     ),
-                  ),
-                ],
+                    SizedBox(
+                      width: 186,
+                      child: Segmented<String>(
+                        dense: true,
+                        items: const [('gvisor', 'gVisor'), ('system', 'System'), ('mixed', 'Mixed')],
+                        value: app.stack,
+                        onChanged: app.setStack,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
             Row2(
               'IPv6',
               icon: Lu.cable,

@@ -232,13 +232,11 @@ abstract final class Tx {
   static const sub = TextStyle(fontFamily: _f, fontSize: 13, height: 1.3, fontWeight: FontWeight.w400);
 
   /// Числа в подписях (пинг, объём).
-  static const num = TextStyle(
-    fontFamily: _f,
-    fontSize: 13,
-    height: 1.2,
-    fontWeight: FontWeight.w500,
-    fontFeatures: _tab,
-  );
+  static const num = TextStyle(fontFamily: _f, fontSize: 13, height: 1.2, fontWeight: FontWeight.w500);
+
+  /// Цифры одной ширины — только там, где число меняется на месте (таймер):
+  /// у Onest такие цифры заметно шире, в обычном тексте выглядят разреженно.
+  static const tabular = _tab;
 
   /// Надписи разделов: заглавные, с разрядкой.
   static const label = TextStyle(
