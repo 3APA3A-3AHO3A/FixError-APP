@@ -1262,7 +1262,7 @@ class AppController extends ChangeNotifier {
       }
     }
 
-    await Future.wait([for (var i = 0; i < 3; i++) worker()]);
+    await Future.wait([for (var i = 0; i < 4; i++) worker()]);
   }
 
   /// Главная группа выбора сервера: первая видимая в шаблоне.
