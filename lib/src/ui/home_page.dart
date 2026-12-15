@@ -189,7 +189,8 @@ class _HomePageState extends State<HomePage> {
                 AnimatedSize(
                   duration: Dur.base,
                   curve: Dur.out,
-                  child: _tab == 0
+                  // На Главной и на Серверах: выбрал сервер — сразу подключился.
+                  child: _tab == 0 || (withServers && _tab == 1)
                       ? Padding(
                           padding: const EdgeInsets.only(bottom: Sp.md),
                           // Проявляется вместе с Главной, а не поверх уходящей вкладки.

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:yaml/yaml.dart';
 
 import '../conn_tracker.dart';
 import '../core.dart';
@@ -366,22 +367,79 @@ class AppController extends ChangeNotifier {
 
   bool geoUpdating = false;
 
-  /// Скачать geo-файлы заново (нужен запущенный VPN: ядро качает само).
-  Future<void> updateGeo() async {
-    if (!running || geoUpdating) {
-      if (!running) _fail('Обновить geo-файлы можно при включённом VPN');
-      return;
+  /// Адреса geo-файлов: из geox-url подписки, иначе как у ядра по умолчанию.
+  Map<String, String> get _geoUrls {
+    const def = {
+      'GeoSite.dat': 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat',
+      'geoip.metadb': 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb',
+      'ASN.mmdb': 'https://github.com/xishang0128/geoip/releases/download/latest/GeoLite2-ASN.mmdb',
+      'Country.mmdb': 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb',
+    };
+    final out = Map<String, String>.of(def);
+    try {
+      final l = local;
+      final id = l?.activeId;
+      if (l == null || id == null) return out;
+      final doc = loadYaml(File(l.profileConfig(id)).readAsStringSync());
+      final g = doc is Map ? doc['geox-url'] : null;
+      if (g is Map) {
+        for (final (key, file) in const [
+          ('geosite', 'GeoSite.dat'),
+          ('geoip', 'geoip.metadb'),
+          ('asn', 'ASN.mmdb'),
+          ('mmdb', 'Country.mmdb'),
+        ]) {
+          final v = g[key];
+          if (v is String && v.startsWith('https://')) out[file] = v;
+        }
+      }
+    } on Object {
+      // нет конфига или он испорчен — адреса по умолчанию
     }
+    return out;
+  }
+
+  /// Скачать geo-файлы заново. С VPN — через служебный прокси ядра (как
+  /// остальной трафик), без VPN — напрямую. Возвращает текст для человека.
+  Future<String> updateGeo() async {
+    final home = local?.home;
+    if (home == null || geoUpdating) return 'Обновление уже идёт';
     geoUpdating = true;
     notifyListeners();
+    final c = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    if (running) {
+      c.findProxy = (_) => 'PROXY 127.0.0.1:$appProxyPort';
+      final auth = _proxyAuth.split(':');
+      c.addProxyCredentials('127.0.0.1', appProxyPort, '', HttpClientBasicCredentials(auth[0], auth[1]));
+    }
+    var ok = 0;
+    final failed = <String>[];
     try {
-      if (!(await api?.updateGeo() ?? false)) _fail('Не удалось обновить geo-файлы');
-    } on Exception catch (e) {
-      _fail('Не удалось обновить geo-файлы: $e');
+      for (final MapEntry(key: file, value: url) in _geoUrls.entries) {
+        final tmp = File('$home/$file.part');
+        try {
+          final req = await c.getUrl(Uri.parse(url));
+          final res = await req.close().timeout(const Duration(seconds: 30));
+          if (res.statusCode != 200) throw HttpException('HTTP ${res.statusCode}');
+          final sink = tmp.openWrite();
+          await res.pipe(sink).timeout(const Duration(minutes: 3));
+          if (tmp.lengthSync() < 1024) throw const FormatException('пустой файл');
+          tmp.renameSync('$home/$file');
+          ok++;
+        } on Object {
+          failed.add(file);
+          if (tmp.existsSync()) tmp.deleteSync();
+        }
+      }
+      if (ok > 0 && running) await _rebuildConfig();
     } finally {
+      c.close(force: true);
       geoUpdating = false;
       notifyListeners();
     }
+    if (failed.isEmpty) return 'Geo-файлы обновлены';
+    if (ok == 0) return 'Не удалось скачать geo-файлы. Проверьте интернет и попробуйте ещё раз';
+    return 'Обновлено $ok из ${ok + failed.length}, не скачались: ${failed.join(', ')}';
   }
 
   // ───────── Внешний IP ─────────
@@ -411,17 +469,24 @@ class AppController extends ChangeNotifier {
     }
 
     try {
-      final who = await get('https://ipwho.is/?fields=ip,success,country,country_code,city');
-      if (who != null && who['success'] != false && who['ip'] is String) {
+      // Сразу после подключения ядро ещё выбирает сервер (fallback проверяет
+      // узлы), первый запрос может не пройти — несколько попыток с паузой.
+      for (var attempt = 0; attempt < 4 && running && exitIp == null; attempt++) {
+        if (attempt > 0) await Future<void>.delayed(Duration(seconds: 2 * attempt));
+        // Сначала IPv4: api.ipify.org отвечает только по IPv4. Иначе узел, который
+        // выходит в интернет через IPv6 (WARP), показывал бы IPv6-адрес.
+        final v4 = await get('https://api.ipify.org?format=json');
+        final ip = v4?['ip'] is String ? v4!['ip'] as String : null;
+        final who = await get('https://ipwho.is/${ip ?? ''}?fields=ip,success,country,country_code,city');
+        final ok = who != null && who['success'] != false && who['ip'] is String;
+        final shown = ip ?? (ok ? who['ip'] as String : null);
+        if (shown == null) continue;
         exitIp = (
-          ip: who['ip'] as String,
-          country: who['country'] as String?,
-          city: who['city'] as String?,
-          code: (who['country_code'] as String?)?.toLowerCase(),
+          ip: shown,
+          country: ok ? who['country'] as String? : null,
+          city: ok ? who['city'] as String? : null,
+          code: ok ? (who['country_code'] as String?)?.toLowerCase() : null,
         );
-      } else {
-        final ipify = await get('https://api.ipify.org?format=json');
-        exitIp = ipify?['ip'] is String ? (ip: ipify!['ip'] as String, country: null, city: null, code: null) : null;
       }
     } finally {
       c.close(force: true);
@@ -506,10 +571,17 @@ class AppController extends ChangeNotifier {
     return (text: p.topupText ?? 'Пополнить баланс', url: url);
   }
 
+  /// Запуск запрошен, а служба ещё не отчиталась: без этого между «Подключение»
+  /// и «Подключено» на секунду мелькало «Не подключено».
+  DateTime? _startAsked;
+
+  bool get _awaitingStart =>
+      _startAsked != null && DateTime.now().difference(_startAsked!) < const Duration(seconds: 20);
+
   /// off, connecting, on
   String get power {
     if (running) return 'on';
-    if (busy || state == 'starting') return 'connecting';
+    if (busy || state == 'starting' || _awaitingStart) return 'connecting';
     return 'off';
   }
 
@@ -545,6 +617,7 @@ class AppController extends ChangeNotifier {
     final wasRunning = running;
     state = s.state;
     since = s.since;
+    if (state == 'running' || state == 'starting' || state.startsWith('error')) _startAsked = null;
     if (running) {
       if (!wasRunning) {
         proxies = const {};
@@ -879,6 +952,7 @@ class AppController extends ChangeNotifier {
         _fail('Без разрешения на VPN подключиться нельзя');
         return;
       }
+      _startAsked = DateTime.now();
       await CoreChannel.start();
     } on Exception catch (e) {
       _fail('$e');
@@ -890,7 +964,8 @@ class AppController extends ChangeNotifier {
 
   Future<void> toggle() async {
     if (busy) return;
-    if (running || state == 'starting') {
+    if (running || state == 'starting' || _awaitingStart) {
+      _startAsked = null;
       await CoreChannel.stop();
     } else {
       await connect();

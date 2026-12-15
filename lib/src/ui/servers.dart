@@ -23,11 +23,10 @@ class _ServersTabState extends State<ServersTab> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.fx;
     final groups = visibleGroups(app.proxies);
     final testing = groups.any((g) => g.all.any(app.isPinging));
     return ListView(
-      padding: const EdgeInsets.fromLTRB(Sp.page, 0, Sp.page, 120),
+      padding: const EdgeInsets.fromLTRB(Sp.page, 0, Sp.page, 172),
       children: [
         PageHeader(
           'Серверы',
@@ -48,16 +47,6 @@ class _ServersTabState extends State<ServersTab> {
             ),
           ],
         ),
-        if (groups.isNotEmpty && !app.running)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Sp.xs, 0, Sp.xs, Sp.md),
-            child: Text(
-              app.can('servers')
-                  ? 'VPN выключен: выбор сохранится и применится при подключении. Пинг без VPN — время соединения с сервером.'
-                  : 'VPN выключен. Пинг без VPN — время соединения с сервером.',
-              style: Tx.sub.copyWith(color: c.muted),
-            ),
-          ),
         if (groups.isEmpty) _Empty(app: app),
         for (final (i, g) in groups.indexed) ...[
           Appear(
@@ -171,7 +160,9 @@ class GroupCard extends StatelessWidget {
     final proxies = app.proxies;
     final g = proxies[group.name] ?? group;
     final path = resolvePath(proxies, g.name);
-    final leaf = path.isEmpty ? '—' : path.last;
+    // Под названием — то, что выбрано в группе (например «Авто»); конечный
+    // сервер виден на плитке выбранного варианта.
+    final leaf = g.now ?? (path.isEmpty ? '—' : path.last);
     final locked = !app.can('servers');
     final testing = g.all.any(app.isPinging);
     var members = g.all;

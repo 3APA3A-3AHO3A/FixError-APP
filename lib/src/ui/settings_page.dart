@@ -612,6 +612,11 @@ class ResourcesPage extends StatelessWidget {
   const ResourcesPage({super.key, required this.app});
   final AppController app;
 
+  Future<void> _updateGeo(BuildContext context) async {
+    final m = await app.updateGeo();
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+  }
+
   @override
   Widget build(BuildContext context) => _live(app, () {
     final c = context.fx;
@@ -644,8 +649,8 @@ class ResourcesPage extends StatelessWidget {
         ),
         SectionLabel(
           'Geo-файлы',
-          action: app.running ? (app.geoUpdating ? 'Обновляем…' : 'Обновить все') : null,
-          onAction: app.geoUpdating ? null : app.updateGeo,
+          action: app.geoUpdating ? 'Обновляем…' : 'Обновить все',
+          onAction: app.geoUpdating ? null : () => _updateGeo(context),
         ),
         Group(
           children: [
@@ -661,7 +666,7 @@ class ResourcesPage extends StatelessWidget {
                           Text(f.name, style: Tx.body.copyWith(color: c.text)),
                           const SizedBox(height: 2),
                           Text(
-                            f.at == null ? 'ещё не загружен' : ago(f.at),
+                            f.at == null ? 'не скачан' : ago(f.at),
                             style: Tx.sub.copyWith(color: c.muted, fontSize: 12.5),
                           ),
                         ],
@@ -675,13 +680,13 @@ class ResourcesPage extends StatelessWidget {
                       child: Container(
                         decoration: BoxDecoration(color: c.raised, borderRadius: BorderRadius.circular(Rad.small)),
                         child: Press(
-                          onTap: app.running && !app.geoUpdating ? app.updateGeo : null,
+                          onTap: app.geoUpdating ? null : () => _updateGeo(context),
                           radius: Rad.small,
                           scale: 0.9,
                           semantics: 'Обновить',
                           child: app.geoUpdating
                               ? Spin(child: Icon(Lu.refreshCw, size: 15, color: c.muted))
-                              : Icon(Lu.refreshCw, size: 15, color: app.running ? c.muted : c.faint),
+                              : Icon(Lu.refreshCw, size: 15, color: c.muted),
                         ),
                       ),
                     ),
@@ -694,7 +699,7 @@ class ResourcesPage extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: Sp.xs),
           child: Text(
-            'Базы доменов и адресов для правил провайдера. Скачиваются по адресам из подписки, обновить вручную можно при включённом VPN.',
+            'Базы доменов и адресов для правил вида GEOSITE и GEOIP. Ядро скачивает их само, когда правила подписки их используют; кнопкой можно скачать заранее.',
             style: Tx.sub.copyWith(color: c.muted, fontSize: 12.5),
           ),
         ),
