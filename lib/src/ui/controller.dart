@@ -769,7 +769,7 @@ class AppController extends ChangeNotifier {
       await _fetch(p, apply: true);
       return true;
     } on Exception catch (e) {
-      if (!quiet) _fail('Не удалось обновить подписку: $e');
+      if (!quiet) _fail('Не удалось обновить подписку: ${netReason(e)}');
       return false;
     } finally {
       refreshing = false;
@@ -836,7 +836,7 @@ class AppController extends ChangeNotifier {
     try {
       await _fetch(p, apply: false);
     } on Exception catch (e) {
-      _fail('Не удалось обновить подписку: $e');
+      _fail('Не удалось обновить подписку: ${netReason(e)}');
     }
     notifyListeners();
   }
@@ -950,6 +950,20 @@ class AppController extends ChangeNotifier {
       _loadFeed();
     }
     notifyListeners();
+  }
+
+  /// Понятная пользователю причина сетевой ошибки вместо сырого текста исключения.
+  static String netReason(Object e) {
+    final t = e.toString();
+    if (RegExp(r'Failed host lookup|Network is unreachable|No address associated').hasMatch(t)) {
+      return 'нет сети или сервер провайдера не найден';
+    }
+    if (RegExp(r'timed out|TimeoutException', caseSensitive: false).hasMatch(t)) return 'сервер не ответил вовремя';
+    if (RegExp(r'Connection refused|Connection reset|Connection closed').hasMatch(t)) {
+      return 'сервер провайдера недоступен';
+    }
+    if (RegExp(r'Handshake|CERTIFICATE', caseSensitive: false).hasMatch(t)) return 'ошибка защищённого соединения';
+    return t;
   }
 
   void _fail(String raw) {
