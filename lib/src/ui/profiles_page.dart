@@ -125,7 +125,7 @@ class _PickRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.fx;
     final host = Uri.tryParse(url)?.host ?? url;
-    final name = info?.policy.brandName ?? info?.title ?? host;
+    final name = info?.title ?? info?.policy.brandName ?? host;
     return Tile(
       selected: active,
       onTap: onTap,
@@ -254,7 +254,7 @@ class ProfileCard extends StatelessWidget {
     final c = context.fx;
     final i = info;
     final host = Uri.tryParse(url)?.host ?? url;
-    final name = i?.policy.brandName ?? i?.title ?? host;
+    final name = i?.title ?? i?.policy.brandName ?? host;
     final exp = i?.expire;
     final left = exp == null ? null : (exp.difference(DateTime.now().toUtc()).inHours / 24).ceil();
     final canManage = app.can('profiles');

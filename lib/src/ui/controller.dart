@@ -143,7 +143,7 @@ class AppController extends ChangeNotifier {
       target.writeAsStringSync(
         jsonEncode({
           'url': p.url,
-          'title': policy.brandName ?? info?.title ?? '',
+          'title': info?.title ?? policy.brandName ?? '',
           'headers': requestHeaders(hwid: l.hwid, os: 'Android'),
         }),
       );
