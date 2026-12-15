@@ -19,6 +19,11 @@ class CoreChannel {
   static Future<void> start() => _ch.invokeMethod('start');
   static Future<void> stop() => _ch.invokeMethod('stop');
 
+  /// Ядро для пинга без VPN: pid или 0, если не запустилось.
+  static Future<int> probeStart(String home, String config) async =>
+      await _ch.invokeMethod<int>('probeStart', {'home': home, 'config': config}) ?? 0;
+  static Future<void> probeStop() => _ch.invokeMethod('probeStop');
+
   /// Ссылка, с которой открыли приложение (fixerror://, clash://), один раз.
   static Future<String?> takeLink() => _ch.invokeMethod<String>('takeLink');
 

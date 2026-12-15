@@ -54,6 +54,8 @@ class FixVpnService : VpnService() {
     }
 
     private fun startVpn() {
+        // Ядро для пинга без VPN больше не нужно: дальше меряет основное.
+        Probe.stop()
         goForeground()
         if (corePid != 0) return
         stopping = false

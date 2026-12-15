@@ -17,6 +17,9 @@ import 'widgets.dart' show bytes, daysWord;
 /// Порт управления ядром на 127.0.0.1.
 const controllerPort = 19090;
 
+/// Порт управления ядром для пинга без VPN.
+const probePort = 19091;
+
 /// Служебный прокси приложения (только 127.0.0.1, с паролем): через него
 /// узнаём внешний IP так же, как его видят сайты.
 const appProxyPort = 17891;
@@ -640,6 +643,7 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     _timer?.cancel();
+    unawaited(_stopProbe());
     _trafficSub?.cancel();
     _errors.close();
     _links.close();
@@ -993,6 +997,7 @@ class AppController extends ChangeNotifier {
         _fail('Без разрешения на VPN подключиться нельзя');
         return;
       }
+      await _stopProbe();
       _startAsked = DateTime.now();
       await CoreChannel.start();
     } on Exception catch (e) {
@@ -1155,14 +1160,80 @@ class AppController extends ChangeNotifier {
         return null;
       }
     }
+    // Без VPN — тем же замером через отдельное ядро без TUN (так делают и
+    // клиенты на mihomo с встроенным ядром). У группы меряем выбранный в ней
+    // сервер: в этом ядре выбор групп по умолчанию.
     final path = resolvePath(proxies, name);
-    final e = _offline?.endpoints[path.isEmpty ? name : path.last];
+    final leaf = path.isEmpty ? name : path.last;
+    final probe = await _probeApi();
+    if (probe != null) {
+      try {
+        final d = await probe.delay(leaf);
+        return d == null || d <= 0 ? null : d;
+      } on Exception {
+        return null;
+      }
+    }
+    // Ядро не запустилось: хотя бы время TCP-соединения с сервером.
+    final e = _offline?.endpoints[leaf];
     if (e == null) return null;
     return OfflineConfig.tcpPing(e.host, e.port);
   }
 
+  CoreApi? _probe;
+  Future<CoreApi?>? _probeStarting;
+  Timer? _probeIdle;
+
+  /// Ядро для пинга без VPN: запускается при первом замере, гаснет через
+  /// полторы минуты без замеров и при включении VPN.
+  Future<CoreApi?> _probeApi() async {
+    _probeIdle?.cancel();
+    _probeIdle = Timer(const Duration(seconds: 90), () => unawaited(_stopProbe()));
+    final ready = _probe;
+    if (ready != null && await ready.version() != null) return ready;
+    _probe = null;
+    return _probeStarting ??= _startProbe().whenComplete(() => _probeStarting = null);
+  }
+
+  Future<CoreApi?> _startProbe() async {
+    final l = local;
+    final id = l?.activeId;
+    if (l == null || id == null) return null;
+    final cached = File(l.profileConfig(id));
+    if (!cached.existsSync()) return null;
+    try {
+      final dir = '${l.home}/probe';
+      Directory(dir).createSync(recursive: true);
+      final config = await _probeConfigInIsolate(await _buildAsync(cached.readAsStringSync()), probePort);
+      File('$dir/config.yaml').writeAsStringSync(config);
+      await CoreChannel.probeStop();
+      if (await CoreChannel.probeStart(dir, '$dir/config.yaml') <= 0) return null;
+      final a = CoreApi(probePort, l.secret, testUrl: testUrl, timeoutMs: testTimeout * 1000);
+      for (var i = 0; i < 60; i++) {
+        if (running) break;
+        if (await a.version() != null) return _probe = a;
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+    } on Object {
+      // ниже — остановка и запасной замер
+    }
+    await _stopProbe();
+    return null;
+  }
+
+  Future<void> _stopProbe() async {
+    _probeIdle?.cancel();
+    _probeIdle = null;
+    _probe = null;
+    try {
+      await CoreChannel.probeStop();
+    } on Object {
+      // платформа без ядра для пинга (тесты)
+    }
+  }
+
   /// Перемерить пинг всех вариантов группы. Тем же замером, что и один
-  /// сервер, и не больше трёх одновременно. Раньше с VPN группа мерилась одним
+  /// сервер, и не больше четырёх одновременно. Раньше с VPN группа мерилась одним
   /// запросом ядра (/group/…/delay): он проверяет все серверы разом, десятки
   /// TLS-рукопожатий одновременно, и пинг выходил в разы больше, чем при
   /// замере одного сервера (200–300 мс против 10–20).
@@ -1202,6 +1273,8 @@ class AppController extends ChangeNotifier {
     return g.isEmpty ? null : g.first;
   }
 }
+
+Future<String> _probeConfigInIsolate(String built, int port) => Isolate.run(() => probeCoreConfig(built, port));
 
 // Верхнего уровня, а не внутри методов контроллера: замыкание для Isolate.run
 // не должно захватывать контроллер (его нельзя передать в другой изолят).

@@ -77,6 +77,15 @@ class MainActivity : FlutterActivity() {
                         runOnUiThread { result.success(png) }
                     }
                 }
+                "probeStart" -> {
+                    @Suppress("UNCHECKED_CAST")
+                    val a = call.arguments as Map<String, String>
+                    result.success(Probe.start(this, a["home"]!!, a["config"]!!))
+                }
+                "probeStop" -> {
+                    Probe.stop()
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
