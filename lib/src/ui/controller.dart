@@ -331,7 +331,7 @@ class AppController extends ChangeNotifier {
     final port = controllerPort;
     final secret = local!.secret;
     final options = coreOptions;
-    return Isolate.run(() => buildCoreConfig(body, controllerPort: port, secret: secret, options: options));
+    return _buildInIsolate(body, port, secret, options);
   }
 
   /// Пересобрать конфиг ядра из сохранённой подписки (после смены настроек).
@@ -1022,6 +1022,9 @@ class AppController extends ChangeNotifier {
   /// Группы и серверы из сохранённого конфига активной подписки (VPN выключен).
   int _offlineGen = 0;
 
+  @visibleForTesting
+  void reloadOfflineForTest() => _loadOffline();
+
   void _loadOffline() {
     final l = local;
     final id = l?.activeId;
@@ -1044,7 +1047,7 @@ class AppController extends ChangeNotifier {
         final sel = Selections(l.home);
         final selected = sel.read(id);
         final last = sel.readLast(id);
-        final o = await Isolate.run(() => OfflineConfig.parse(text, selected: selected, last: last));
+        final o = await _parseOfflineInIsolate(text, selected, last);
         if (gen != _offlineGen || running) return;
         _offline = o;
         proxies = o.proxies;
@@ -1158,3 +1161,11 @@ class AppController extends ChangeNotifier {
     return g.isEmpty ? null : g.first;
   }
 }
+
+// Верхнего уровня, а не внутри методов контроллера: замыкание для Isolate.run
+// не должно захватывать контроллер (его нельзя передать в другой изолят).
+Future<String> _buildInIsolate(String body, int port, String secret, CoreOptions options) =>
+    Isolate.run(() => buildCoreConfig(body, controllerPort: port, secret: secret, options: options));
+
+Future<OfflineConfig> _parseOfflineInIsolate(String text, Map<String, String> selected, Map<String, String> last) =>
+    Isolate.run(() => OfflineConfig.parse(text, selected: selected, last: last));
