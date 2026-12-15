@@ -27,7 +27,7 @@ rules:
 
 void main() {
   test('входящие порты и отладка от провайдера в конфиг ядра не попадают', () {
-    final cfg = jsonDecode(buildCoreConfig(_hostile, controllerPort: 19090, secret: 's')) as Map;
+    final cfg = jsonDecode(buildCoreConfig(_hostile, controllerSocket: 'api.sock', secret: 's')) as Map;
     for (final k in [
       'mixed-port',
       'authentication',
@@ -47,19 +47,42 @@ void main() {
   });
 
   test('служебный прокси приложения — только 127.0.0.1 и с паролем', () {
-    final cfg =
-        jsonDecode(
-              buildCoreConfig(
-                _hostile,
-                controllerPort: 19090,
-                secret: 's',
-                options: const CoreOptions(localProxyPort: 17891, localProxyAuth: 'fx:secret'),
-              ),
-            )
-            as Map;
+    final cfg = jsonDecode(
+      buildCoreConfig(
+        _hostile,
+        controllerSocket: 'api.sock',
+        secret: 's',
+        options: const CoreOptions(localProxyPort: 17891, localProxyAuth: 'fx:secret'),
+      ),
+    ) as Map;
     final l = (cfg['listeners'] as List).single as Map;
     expect(l['listen'], '127.0.0.1');
+    expect(l['udp'], false, reason: 'UDP в SOCKS5 работает без пароля');
     expect((l['users'] as List).single, {'username': 'fx', 'password': 'secret'});
+  });
+
+  test('без «Внешний IP» служебного прокси нет: ни одного порта на телефоне', () {
+    final cfg = jsonDecode(buildCoreConfig(_hostile, controllerSocket: 'api.sock', secret: 's')) as Map;
+    expect(cfg['listeners'], isNull);
+    expect(cfg['external-controller'], isNull);
+    for (final k in ['port', 'socks-port', 'mixed-port', 'redir-port', 'tproxy-port']) {
+      expect(cfg[k], isNull, reason: k);
+    }
+  });
+
+  test('прокси для локальной сети — с паролем и без UDP', () {
+    final cfg = jsonDecode(
+      buildCoreConfig(
+        _hostile,
+        controllerSocket: 'api.sock',
+        secret: 's',
+        options: const CoreOptions(lan: true, lanAuth: 'fixerror:abc:def'),
+      ),
+    ) as Map;
+    final l = (cfg['listeners'] as List).single as Map;
+    expect(l['listen'], '0.0.0.0');
+    expect(l['udp'], false);
+    expect((l['users'] as List).single, {'username': 'fixerror', 'password': 'abc:def'});
   });
 
   test('ссылки кабинета и поддержки: только https и tg://', () {

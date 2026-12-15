@@ -38,8 +38,17 @@ class FixVpnService : VpnService() {
         @Volatile var since: Long = 0
             private set
 
+        /**
+         * Папка ядра. Только для владельца: в ней сокет управления ядром,
+         * который пускает без секрета (доступ к нему — правами папки).
+         */
         fun coreHome(service: android.content.Context): File =
-            File(service.filesDir, "core").apply { mkdirs() }
+            File(service.filesDir, "core").apply {
+                mkdirs()
+                setReadable(false, false); setReadable(true, true)
+                setWritable(false, false); setWritable(true, true)
+                setExecutable(false, false); setExecutable(true, true)
+            }
     }
 
     private var tun: ParcelFileDescriptor? = null
@@ -67,15 +76,16 @@ class FixVpnService : VpnService() {
         val exe = File(applicationInfo.nativeLibraryDir, "libprizrak.so")
         if (!exe.exists()) return fail("в сборке нет ядра (libprizrak.so)")
 
+        val net = tunNet(home)
         val pfd = try {
             Builder()
                 .setSession("FixError")
                 .setMtu(9000)
-                .addAddress("172.19.0.1", 30)
+                .addAddress(net.v4, 30)
                 .addRoute("0.0.0.0", 0)
-                .addAddress("fdfe:dcba:9876::1", 126)
+                .addAddress(net.v6, 126)
                 .addRoute("::", 0)
-                .addDnsServer("172.19.0.2")
+                .addDnsServer(net.dns)
                 .setBlocking(false)
                 .also { if (Build.VERSION.SDK_INT >= 29) it.setMetered(false) }
                 .also { applySplit(it, home) }
@@ -111,6 +121,38 @@ class FixVpnService : VpnService() {
                 stopVpn("error: ядро завершилось с кодом $code, см. журнал")
             }
         }
+    }
+
+    private class TunNet(val v4: String, val dns: String, val v6: String)
+
+    /**
+     * Адреса TUN: свои на каждую установку, а не 172.19.0.1 и fdfe:dcba:9876::1,
+     * как у всех клиентов Clash, — по ним другие приложения узнают клиент.
+     * Хранятся в tun-net, чтобы не меняться от подключения к подключению.
+     */
+    private fun tunNet(home: File): TunNet {
+        val f = File(home, "tun-net")
+        try {
+            val p = f.readText().trim().split(' ')
+            if (p.size == 3) return TunNet(p[0], p[1], p[2])
+        } catch (_: Exception) {
+        }
+        val r = java.security.SecureRandom()
+        val a = 16 + r.nextInt(16)
+        val b = r.nextInt(256)
+        val c = r.nextInt(64) * 4
+        val h = List(3) { String.format("%04x", r.nextInt(0x10000)) }
+        val net = TunNet(
+            "172.$a.$b.${c + 1}",
+            "172.$a.$b.${c + 2}",
+            "fd${String.format("%02x", r.nextInt(256))}:${h[0]}:${h[1]}:${h[2]}::1",
+        )
+        try {
+            f.writeText("${net.v4} ${net.dns} ${net.v6}")
+        } catch (e: Exception) {
+            Log.w(TAG, "tun-net: ${e.message}")
+        }
+        return net
     }
 
     /**

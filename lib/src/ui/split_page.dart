@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core.dart';
+import '../ru_direct.dart';
 import 'controller.dart';
 import 'icons.dart';
 import 'theme.dart';
@@ -55,6 +56,31 @@ class _SplitPageState extends State<SplitPage> {
 
   void _mode(String m) {
     _split = SplitTunnel(m, _split.apps);
+    _save();
+  }
+
+  /// Установленные приложения из готового списка российских банков и магазинов.
+  Set<String> get _presetInstalled => {
+    for (final a in _apps ?? const <AppEntry>[])
+      if (ruDirectPreset.contains(a.package)) a.package,
+  };
+
+  bool get _presetOn {
+    final p = _presetInstalled;
+    return _split.mode == 'exclude' && p.isNotEmpty && _picked.containsAll(p);
+  }
+
+  /// Одной кнопкой: отметить их все и включить режим «Кроме» или снять отметки.
+  void _setPreset(bool on) {
+    HapticFeedback.selectionClick();
+    final p = _presetInstalled;
+    if (on) {
+      _picked.addAll(p);
+      _split = SplitTunnel('exclude', _split.apps);
+    } else {
+      _picked.removeAll(p);
+      if (_picked.isEmpty && _split.mode == 'exclude') _split = SplitTunnel('off', _split.apps);
+    }
     _save();
   }
 
@@ -131,6 +157,24 @@ class _SplitPageState extends State<SplitPage> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Sp.xs),
             child: Text('Изменения применятся при следующем подключении.', style: Tx.sub.copyWith(color: c.warn)),
+          ),
+        ],
+        if (!_locked && _apps != null && _split.mode != 'only') ...[
+          const SizedBox(height: Sp.lg),
+          Group(
+            children: [
+              Row2(
+                'Российские банки и магазины напрямую',
+                icon: Lu.shieldOff,
+                subtitle: _presetInstalled.isEmpty
+                    ? 'На телефоне нет приложений из списка'
+                    : 'Сбер, Т-Банк, ВТБ, Ozon, Wildberries, Госуслуги и другие — мимо VPN '
+                          '(найдено: ${_presetInstalled.length}). Они перестанут видеть подключение '
+                          'и получат российский адрес. Полностью скрыть VPN нельзя: часть приложений видит его по сетевому интерфейсу.',
+                chevron: false,
+                trailing: Toggle(value: _presetOn, onChanged: _presetInstalled.isEmpty ? null : _setPreset),
+              ),
+            ],
           ),
         ],
         const SizedBox(height: Sp.lg),

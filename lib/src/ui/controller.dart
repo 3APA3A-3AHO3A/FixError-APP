@@ -14,16 +14,6 @@ import '../policy.dart';
 import '../subscription.dart';
 import 'widgets.dart' show bytes, daysWord;
 
-/// Порт управления ядром на 127.0.0.1.
-const controllerPort = 19090;
-
-/// Порт управления ядром для пинга без VPN.
-const probePort = 19091;
-
-/// Служебный прокси приложения (только 127.0.0.1, с паролем): через него
-/// узнаём внешний IP так же, как его видят сайты.
-const appProxyPort = 17891;
-
 /// Сколько секунд скорости держим для графиков.
 const speedHistory = 60;
 
@@ -82,7 +72,7 @@ class AppController extends ChangeNotifier {
   bool get hasSubscription => (local?.subscriptionUrl ?? '').isNotEmpty;
   String get subscriptionUrl => local?.subscriptionUrl ?? '';
   CoreApi? get api =>
-      local == null ? null : CoreApi(controllerPort, local!.secret, testUrl: testUrl, timeoutMs: testTimeout * 1000);
+      local == null ? null : CoreApi(local!.apiSocket, local!.secret, testUrl: testUrl, timeoutMs: testTimeout * 1000);
 
   // ───────── Настройки провайдера и пользователя ─────────
 
@@ -255,6 +245,10 @@ class AppController extends ChangeNotifier {
   Future<void> setDns(String v) => can('dns') ? _setCore('dns', v) : Future.value();
 
   bool get lan => can('lan') && (_pref<bool>('lan') ?? false);
+
+  /// Логин:пароль прокси для локальной сети (без пароля через него любое
+  /// приложение на телефоне узнало бы адрес сервера VPN).
+  String? get lanAuth => local?.lanAuth;
   Future<void> setLan(bool v) => can('lan') ? _setCore('lan', v) : Future.value();
 
   /// Адрес проверки пинга: свой, иначе провайдера, иначе стандартный.
@@ -275,9 +269,14 @@ class AppController extends ChangeNotifier {
 
   /// Показывать внешний IP (запрос к стороннему сервису через VPN).
   bool get showExitIp => _pref<bool>('exitIp') ?? false;
-  void setShowExitIp(bool v) {
+
+  /// Служебный прокси для этого есть в ядре, только пока тумблер включён:
+  /// открытый порт на телефоне — лишний признак VPN для других приложений.
+  Future<void> setShowExitIp(bool v) async {
     _setPref('exitIp', v);
     exitIp = null;
+    notifyListeners();
+    await _rebuildConfig();
     if (v && running) unawaited(checkExitIp());
   }
 
@@ -314,7 +313,22 @@ class AppController extends ChangeNotifier {
     await _rebuildConfig();
   }
 
-  String get _proxyAuth => 'fx:${(local?.secret ?? '').padRight(16, '0').substring(0, 16)}';
+  String get _proxyAuth => local?.proxyAuth ?? 'fx:';
+  int get _proxyPort => local?.proxyPort ?? 0;
+
+  /// Настроить клиент на служебный прокси ядра (127.0.0.1, с паролем).
+  void _viaAppProxy(HttpClient c) {
+    final port = _proxyPort;
+    final auth = _proxyAuth;
+    final i = auth.indexOf(':');
+    c.findProxy = (_) => 'PROXY 127.0.0.1:$port';
+    c.addProxyCredentials(
+      '127.0.0.1',
+      port,
+      '',
+      HttpClientBasicCredentials(auth.substring(0, i), auth.substring(i + 1)),
+    );
+  }
 
   CoreOptions get coreOptions => CoreOptions(
     mode: mode,
@@ -323,8 +337,9 @@ class AppController extends ChangeNotifier {
     sniffer: sniffer,
     dns: dnsPresets[dns],
     lan: lan,
-    localProxyPort: appProxyPort,
-    localProxyAuth: _proxyAuth,
+    lanAuth: local?.lanAuth,
+    localProxyPort: showExitIp ? _proxyPort : null,
+    localProxyAuth: showExitIp ? _proxyAuth : null,
     geoAutoUpdate: geoAuto,
     geoUpdateHours: geoHours,
     exitProxy: policy.mainGroup,
@@ -333,10 +348,9 @@ class AppController extends ChangeNotifier {
   /// То же в фоновом изоляте: разбор большой подписки (YAML) занимает сотни
   /// миллисекунд, в основном потоке это заметные подвисания анимаций.
   Future<String> _buildAsync(String body) {
-    final port = controllerPort;
     final secret = local!.secret;
     final options = coreOptions;
-    return _buildInIsolate(body, port, secret, options);
+    return _buildInIsolate(body, apiSocketName, secret, options);
   }
 
   /// Пересобрать конфиг ядра из сохранённой подписки (после смены настроек).
@@ -419,11 +433,9 @@ class AppController extends ChangeNotifier {
     geoUpdating = true;
     notifyListeners();
     final c = HttpClient()..connectionTimeout = const Duration(seconds: 10);
-    if (running) {
-      c.findProxy = (_) => 'PROXY 127.0.0.1:$appProxyPort';
-      final auth = _proxyAuth.split(':');
-      c.addProxyCredentials('127.0.0.1', appProxyPort, '', HttpClientBasicCredentials(auth[0], auth[1]));
-    }
+    // Служебный прокси есть только при включённом «Внешний IP»; иначе напрямую
+    // (само приложение в туннель не входит).
+    if (running && showExitIp) _viaAppProxy(c);
     var ok = 0;
     final failed = <String>[];
     try {
@@ -473,11 +485,8 @@ class AppController extends ChangeNotifier {
     exitIpLoading = true;
     _ipLeaf = _mainLeaf();
     notifyListeners();
-    final c = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 6)
-      ..findProxy = ((_) => 'PROXY 127.0.0.1:$appProxyPort');
-    final auth = _proxyAuth.split(':');
-    c.addProxyCredentials('127.0.0.1', appProxyPort, '', HttpClientBasicCredentials(auth[0], auth[1]));
+    final c = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    _viaAppProxy(c);
     Future<Map?> get(String url) async {
       try {
         final req = await c.getUrl(Uri.parse(url));
@@ -1235,11 +1244,11 @@ class AppController extends ChangeNotifier {
     try {
       final dir = '${l.home}/probe';
       Directory(dir).createSync(recursive: true);
-      final config = await _probeConfigInIsolate(await _buildAsync(cached.readAsStringSync()), probePort);
+      final config = await _probeConfigInIsolate(await _buildAsync(cached.readAsStringSync()), apiSocketName);
       File('$dir/config.yaml').writeAsStringSync(config);
       await CoreChannel.probeStop();
       if (await CoreChannel.probeStart(dir, '$dir/config.yaml') <= 0) return null;
-      final a = CoreApi(probePort, l.secret, testUrl: testUrl, timeoutMs: testTimeout * 1000);
+      final a = CoreApi('$dir/$apiSocketName', l.secret, testUrl: testUrl, timeoutMs: testTimeout * 1000);
       for (var i = 0; i < 60; i++) {
         if (running) break;
         if (await a.version() != null) {
@@ -1308,12 +1317,12 @@ class AppController extends ChangeNotifier {
   }
 }
 
-Future<String> _probeConfigInIsolate(String built, int port) => Isolate.run(() => probeCoreConfig(built, port));
+Future<String> _probeConfigInIsolate(String built, String socket) => Isolate.run(() => probeCoreConfig(built, socket));
 
 // Верхнего уровня, а не внутри методов контроллера: замыкание для Isolate.run
 // не должно захватывать контроллер (его нельзя передать в другой изолят).
-Future<String> _buildInIsolate(String body, int port, String secret, CoreOptions options) =>
-    Isolate.run(() => buildCoreConfig(body, controllerPort: port, secret: secret, options: options));
+Future<String> _buildInIsolate(String body, String socket, String secret, CoreOptions options) =>
+    Isolate.run(() => buildCoreConfig(body, controllerSocket: socket, secret: secret, options: options));
 
 Future<OfflineConfig> _parseOfflineInIsolate(String text, Map<String, String> selected, Map<String, String> last) =>
     Isolate.run(() => OfflineConfig.parse(text, selected: selected, last: last));
