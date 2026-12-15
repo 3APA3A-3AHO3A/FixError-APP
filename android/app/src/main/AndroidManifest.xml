@@ -83,6 +83,14 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- Уведомление «FixError обновлён» после самообновления. -->
+        <receiver
+            android:name=".UpdatedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

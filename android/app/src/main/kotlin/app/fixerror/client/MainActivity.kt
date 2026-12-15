@@ -236,6 +236,8 @@ class MainActivity : FlutterActivity() {
             val pi = PendingIntent.getBroadcast(
                 this, id, Intent(ACTION_INSTALL).setPackage(packageName), flags
             )
+            getSharedPreferences("app", MODE_PRIVATE).edit()
+                .putBoolean(UpdatedReceiver.SELF_UPDATE, true).apply()
             session.commit(pi.intentSender)
         }
         return "ok"
@@ -257,20 +259,29 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 PackageInstaller.STATUS_SUCCESS -> {}
-                PackageInstaller.STATUS_FAILURE_ABORTED ->
+                PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                    clearSelfUpdate()
                     channel?.invokeMethod("install", mapOf("status" to "cancel"))
-                else -> channel?.invokeMethod(
-                    "install",
-                    mapOf(
-                        "status" to "fail",
-                        "message" to (intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "код $st"),
+                }
+                else -> {
+                    clearSelfUpdate()
+                    channel?.invokeMethod(
+                        "install",
+                        mapOf(
+                            "status" to "fail",
+                            "message" to (intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "код $st"),
+                        )
                     )
-                )
+                }
             }
         }
     }
 
     private var installRegistered = false
+
+    private fun clearSelfUpdate() {
+        getSharedPreferences("app", MODE_PRIVATE).edit().remove(UpdatedReceiver.SELF_UPDATE).apply()
+    }
 
     private fun registerInstallReceiver() {
         if (installRegistered) return

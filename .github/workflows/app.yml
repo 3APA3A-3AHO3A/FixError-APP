@@ -80,10 +80,15 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             channel=stable version=${GITHUB_REF_NAME#v}
           fi
-          flutter build apk --release --split-per-abi \
-            --build-number=${{ github.run_number }} --build-name="$version" \
-            --dart-define=FX_BUILD=${{ github.run_number }} \
-            --dart-define=FX_CHANNEL="$channel" --dart-define=FX_VERSION="$version"
+          # versionCode одинаковый у всех APK (10000 + номер сборки, без надбавки
+          # за архитектуру, см. android/gradle.properties): универсальный и
+          # отдельные APK ставятся поверх друг друга в любую сторону.
+          args=(--release --build-number=$((10000 + GITHUB_RUN_NUMBER)) --build-name="$version"
+            --dart-define=FX_BUILD=${{ github.run_number }}
+            --dart-define=FX_CHANNEL="$channel" --dart-define=FX_VERSION="$version")
+          flutter build apk --split-per-abi "${args[@]}"
+          flutter build apk "${args[@]}"
+          ls -la build/app/outputs/flutter-apk/
       - name: Ядро внутри APK
         run: |
           set -euo pipefail
@@ -91,11 +96,12 @@ jobs:
           for abi in arm64-v8a armeabi-v7a x86_64; do
             unzip -l "app-$abi-release.apk" | grep -E "lib/$abi/libprizrak\.so"
             unzip -l "app-$abi-release.apk" | grep -E "lib/$abi/libfxlaunch\.so"
+            unzip -l app-release.apk | grep -E "lib/$abi/libprizrak\.so"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fixerror-android
-          path: build/app/outputs/flutter-apk/app-*-release.apk
+          path: build/app/outputs/flutter-apk/app*-release.apk
           retention-days: 14
 
   # Проверка на эмуляторе Android: настоящее приложение, подписка с заглушки
@@ -176,7 +182,7 @@ jobs:
             echo "::warning::Секрета RELEASES_TOKEN нет, сборка только в артефактах запуска"
             exit 0
           fi
-          notes="Тестовая сборка ${GITHUB_RUN_NUMBER} от $(date -u +%d.%m.%Y). Только для проверки. arm64 — почти все телефоны, armv7 — старые 32-битные, x86_64 — эмулятор на ПК."
+          notes="Тестовая сборка ${GITHUB_RUN_NUMBER} от $(date -u +%d.%m.%Y). Только для проверки. Без суффикса — универсальный (подходит всем, больше по размеру); arm64 — почти все телефоны, armv7 — старые 32-битные, x86_64 — эмулятор на ПК."
           "$GITHUB_WORKSPACE/tool/publish-android.sh" android-test FixError-test test 0.1.0 "$notes"
 
   # Стабильный релиз по тегу vX.Y.Z: свой релиз в FixError-releases, помечен
@@ -203,5 +209,5 @@ jobs:
         run: |
           set -euo pipefail
           version=${GITHUB_REF_NAME#v}
-          notes="FixError $version (сборка ${GITHUB_RUN_NUMBER}). arm64 — почти все телефоны, armv7 — старые 32-битные, x86_64 — эмулятор на ПК."
+          notes="FixError $version (сборка ${GITHUB_RUN_NUMBER}). FixError.apk — универсальный, подходит всем; arm64 — почти все телефоны, armv7 — старые 32-битные, x86_64 — эмулятор на ПК."
           "$GITHUB_WORKSPACE/tool/publish-android.sh" "v$version" FixError stable "$version" "$notes"
