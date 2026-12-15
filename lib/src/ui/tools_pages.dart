@@ -307,9 +307,8 @@ class _ConnCard extends StatelessWidget {
   }
 
   void _details(BuildContext context) {
-    showModalBottomSheet<void>(
-      context: context,
-      useSafeArea: true,
+    fxSheet<void>(
+      context,
       builder: (ctx) {
         final x = ctx.fx;
         Widget row(String k, String v) => Padding(
