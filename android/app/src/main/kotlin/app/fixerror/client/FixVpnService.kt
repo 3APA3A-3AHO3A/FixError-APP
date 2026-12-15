@@ -97,7 +97,8 @@ class FixVpnService : VpnService() {
             return fail("запуск ядра: ${e.message}")
         }
         corePid = pid
-        since = System.currentTimeMillis()
+        // Монотонные часы: перевод времени на телефоне не сбивает таймер подключения.
+        since = android.os.SystemClock.elapsedRealtime()
         state = "running"
         VpnTile.refresh(this)
         Log.i(TAG, "core started, pid $pid")

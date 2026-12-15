@@ -44,11 +44,13 @@ class CoreChannel {
 
   static Future<({String state, int pid, DateTime? since})> status() async {
     final m = await _ch.invokeMapMethod<String, Object?>('status');
-    final since = (m?['since'] as num?)?.toInt() ?? 0;
+    // Служба отдаёт, сколько VPN уже работает (по монотонным часам), а не время
+    // начала: иначе перевод часов на телефоне уводил таймер в минус или в ноль.
+    final up = (m?['uptime'] as num?)?.toInt() ?? 0;
     return (
       state: m?['state'] as String? ?? 'stopped',
       pid: m?['pid'] as int? ?? 0,
-      since: since > 0 ? DateTime.fromMillisecondsSinceEpoch(since) : null,
+      since: up > 0 ? DateTime.now().subtract(Duration(milliseconds: up)) : null,
     );
   }
 }

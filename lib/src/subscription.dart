@@ -215,7 +215,13 @@ class CoreOptions {
     this.localProxyAuth,
     this.geoAutoUpdate,
     this.geoUpdateHours = 24,
+    this.exitProxy,
   });
+
+  /// Через какую группу идёт служебный прокси приложения (внешний IP): та же,
+  /// что на главной. Иначе запрос шёл по правилам подписки и мог уйти через
+  /// другой сервер, и под «LTE 1» показывался IP Финляндии.
+  final String? exitProxy;
 
   /// rule, global, direct.
   final String? mode;
@@ -287,6 +293,7 @@ String buildCoreConfig(
       'type': 'mixed',
       'listen': '127.0.0.1',
       'port': o.localProxyPort,
+      'proxy': ?(o.exitProxy ?? _firstGroup(cfg)),
       'users': [
         {'username': auth.first, 'password': auth.length > 1 ? auth[1] : ''},
       ],
@@ -393,6 +400,15 @@ String probeCoreConfig(String built, int controllerPort) {
   }
   cfg['dns'] = dns;
   return const JsonEncoder.withIndent('  ').convert(cfg);
+}
+
+String? _firstGroup(Map<String, Object?> cfg) {
+  final g = cfg['proxy-groups'];
+  if (g is! List) return null;
+  for (final e in g) {
+    if (e is Map && e['name'] is String && e['hidden'] != true) return e['name'] as String;
+  }
+  return null;
 }
 
 Object? _plain(Object? v) {

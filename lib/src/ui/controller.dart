@@ -327,6 +327,7 @@ class AppController extends ChangeNotifier {
     localProxyAuth: _proxyAuth,
     geoAutoUpdate: geoAuto,
     geoUpdateHours: geoHours,
+    exitProxy: policy.mainGroup,
   );
 
   /// То же в фоновом изоляте: разбор большой подписки (YAML) занимает сотни
@@ -455,11 +456,22 @@ class AppController extends ChangeNotifier {
 
   // ───────── Внешний IP ─────────
 
+  /// Сервер главной группы, для которого показан внешний IP.
+  String? _ipLeaf;
+
+  String? _mainLeaf() {
+    final g = mainGroup;
+    if (g == null) return null;
+    final path = resolvePath(proxies, g.name);
+    return path.isEmpty ? null : path.last;
+  }
+
   /// Узнать внешний адрес через служебный прокси ядра: сначала ipwho.is
   /// (страна и город), если не ответил — api.ipify.org (только адрес).
   Future<void> checkExitIp() async {
     if (!running || !showExitIp || exitIpLoading) return;
     exitIpLoading = true;
+    _ipLeaf = _mainLeaf();
     notifyListeners();
     final c = HttpClient()
       ..connectionTimeout = const Duration(seconds: 6)
@@ -654,9 +666,14 @@ class AppController extends ChangeNotifier {
     final tick = _tick++;
     final s = await CoreChannel.status();
     final wasRunning = running;
-    final changed = s.state != state || s.since != since;
+    // Начало заново считается от «сколько работает» на каждом опросе и
+    // дрожит на миллисекунды: перемену видим только при сдвиге больше 2 с.
+    final moved =
+        (s.since == null) != (since == null) ||
+        (s.since != null && since != null && s.since!.difference(since!).abs() > const Duration(seconds: 2));
+    final changed = s.state != state || moved;
     state = s.state;
-    since = s.since;
+    if (moved) since = s.since;
     if (state == 'running' || state == 'starting' || state.startsWith('error')) _startAsked = null;
     if (running) {
       if (!wasRunning) {
@@ -929,6 +946,12 @@ class AppController extends ChangeNotifier {
     try {
       proxies = await api!.proxies();
       _rememberAuto();
+      // «Авто» сменило сервер — внешний IP прежнего уже неверен.
+      final leaf = _mainLeaf();
+      if (showExitIp && _ipLeaf != null && leaf != null && leaf != _ipLeaf && !exitIpLoading) {
+        exitIp = null;
+        unawaited(checkExitIp());
+      }
       notifyListeners();
     } on Exception {
       // ядро ещё запускается

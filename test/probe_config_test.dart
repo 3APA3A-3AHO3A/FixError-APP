@@ -39,4 +39,24 @@ dns:
     expect(dns.containsKey('fake-ip-filter'), isFalse);
     expect((dns['nameserver-policy'] as Map).keys, ['+.example.org']);
   });
+
+  test('прокси «Внешний IP» идёт через главную группу', () {
+    const sub = """
+proxies:
+  - {name: A, type: direct}
+proxy-groups:
+  - {name: Сервер VPN, type: select, proxies: [A]}
+  - {name: Прочие, type: select, proxies: [A]}
+""";
+    final c = jsonDecode(
+      buildCoreConfig(
+        sub,
+        controllerPort: 1,
+        secret: 's',
+        options: const CoreOptions(localProxyPort: 2, localProxyAuth: 'u:p'),
+      ),
+    ) as Map;
+    final l = (c['listeners'] as List).single as Map;
+    expect(l['proxy'], 'Сервер VPN');
+  });
 }

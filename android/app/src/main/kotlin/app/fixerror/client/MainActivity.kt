@@ -59,7 +59,9 @@ class MainActivity : FlutterActivity() {
                     mapOf(
                         "state" to FixVpnService.state,
                         "pid" to FixVpnService.corePid,
-                        "since" to FixVpnService.since,
+                        "uptime" to FixVpnService.since.let {
+                            if (it > 0) android.os.SystemClock.elapsedRealtime() - it else 0L
+                        },
                     )
                 )
                 "takeLink" -> {
