@@ -475,7 +475,11 @@ class _TopBar extends StatelessWidget {
                           key: ValueKey(p),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: Tx.num.copyWith(color: p == 'off' ? c.muted : c.text, fontWeight: FontWeight.w500),
+                          style: Tx.num.copyWith(
+                            color: p == 'off' ? c.muted : c.text,
+                            fontWeight: FontWeight.w500,
+                            fontFeatures: Tx.tabular,
+                          ),
                         ),
                       ),
                     ),
