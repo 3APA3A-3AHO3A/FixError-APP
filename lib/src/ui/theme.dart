@@ -98,9 +98,11 @@ class FxColors extends ThemeExtension<FxColors> {
     return FxColors(
       dark: true,
       bg: oled ? const Color(0xFF000000) : const Color(0xFF0B0C0E),
-      surface: oled ? const Color(0xFF0F1012) : const Color(0xFF151619),
-      raised: oled ? const Color(0xFF17191C) : const Color(0xFF1D1F23),
-      high: oled ? const Color(0xFF202327) : const Color(0xFF26292E),
+      // OLED: строго нейтральные серые (R=G=B) и не темнее ~10 %. Почти чёрные
+      // оттенки OLED-матрицы на низкой яркости показывают с зелёным налётом.
+      surface: oled ? const Color(0xFF1A1A1A) : const Color(0xFF151619),
+      raised: oled ? const Color(0xFF242424) : const Color(0xFF1D1F23),
+      high: oled ? const Color(0xFF2E2E2E) : const Color(0xFF26292E),
       line: const Color(0x14FFFFFF),
       text: const Color(0xFFF2F2F0),
       muted: const Color(0xFF8B919A),

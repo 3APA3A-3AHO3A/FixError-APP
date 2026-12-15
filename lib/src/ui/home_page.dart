@@ -859,14 +859,6 @@ class LocationCard extends StatelessWidget {
                                   style: Tx.num.copyWith(color: c.muted, fontWeight: FontWeight.w400),
                                 ),
                               ),
-                              if (app.exitIpLoading) ...[
-                                const SizedBox(width: 6),
-                                SizedBox(
-                                  width: 10,
-                                  height: 10,
-                                  child: CircularProgressIndicator(strokeWidth: 1.2, color: c.muted),
-                                ),
-                              ],
                             ],
                           ),
                         ],
