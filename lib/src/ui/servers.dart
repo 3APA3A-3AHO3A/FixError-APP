@@ -181,7 +181,7 @@ class GroupCard extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(Sp.sm, Sp.sm, Sp.xs, Sp.sm),
               child: Row(
                 children: [
-                  GroupIcon(name: g.name, url: g.icon),
+                  GroupIcon(name: g.name, url: g.icon, size: 44),
                   const SizedBox(width: Sp.md),
                   Expanded(
                     child: Column(

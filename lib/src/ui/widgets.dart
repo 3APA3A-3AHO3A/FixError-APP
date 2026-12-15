@@ -1050,8 +1050,8 @@ class GroupIcon extends StatelessWidget {
     final c = context.fx;
     final cc = countryCode(name);
     final fallback = cc != null
-        ? Flag(cc, size: size * 0.7)
-        : Icon(groupIconFor(name), size: size * 0.6, color: c.accent);
+        ? Flag(cc, size: size * 0.8)
+        : Icon(groupIconFor(name), size: size * 0.75, color: c.accent);
     final u = url;
     Widget child = fallback;
     if (u != null && u.startsWith('https://')) {
@@ -1066,14 +1066,14 @@ class GroupIcon extends StatelessWidget {
                 // одним цветом и превращается в сплошной прямоугольник.
                 return SvgPicture.string(
                   text,
-                  width: size * 0.6,
-                  height: size * 0.6,
+                  width: size * 0.8,
+                  height: size * 0.8,
                   colorFilter: svgIsMono(text) ? ColorFilter.mode(c.accent, BlendMode.srcIn) : null,
                   errorBuilder: (_, _, _) => fallback,
                 );
               },
             )
-          : Image.network(u, width: size * 0.6, height: size * 0.6, errorBuilder: (_, _, _) => fallback);
+          : Image.network(u, width: size * 0.8, height: size * 0.8, errorBuilder: (_, _, _) => fallback);
     }
     // Без подложки внутри карточки: иконка или флаг прямо на поверхности.
     return SizedBox(
