@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:yaml/yaml.dart';
@@ -324,8 +325,14 @@ class AppController extends ChangeNotifier {
     geoUpdateHours: geoHours,
   );
 
-  String _build(String body) =>
-      buildCoreConfig(body, controllerPort: controllerPort, secret: local!.secret, options: coreOptions);
+  /// То же в фоновом изоляте: разбор большой подписки (YAML) занимает сотни
+  /// миллисекунд, в основном потоке это заметные подвисания анимаций.
+  Future<String> _buildAsync(String body) {
+    final port = controllerPort;
+    final secret = local!.secret;
+    final options = coreOptions;
+    return Isolate.run(() => buildCoreConfig(body, controllerPort: port, secret: secret, options: options));
+  }
 
   /// Пересобрать конфиг ядра из сохранённой подписки (после смены настроек).
   Future<void> _rebuildConfig({bool reload = true}) async {
@@ -336,7 +343,7 @@ class AppController extends ChangeNotifier {
     if (!cached.existsSync()) return;
     try {
       final path = '${l.home}/config.yaml';
-      File(path).writeAsStringSync(_build(cached.readAsStringSync()));
+      File(path).writeAsStringSync(await _buildAsync(cached.readAsStringSync()));
       if (running && reload) {
         await api?.reload(path);
         await loadProxies();
@@ -727,7 +734,7 @@ class AppController extends ChangeNotifier {
     final l = local!;
     final sub = await fetchSubscription(Uri.parse(p.url), hwid: l.hwid, os: 'Android');
     // Проверяем, что конфиг собирается, до того как сохранить.
-    final config = _build(sub.body);
+    final config = await _buildAsync(sub.body);
     File(l.profileConfig(p.id)).writeAsStringSync(sub.body);
     l.setProfileInfo(p.id, sub.info.toJson());
     if (!running && p.id == l.activeId) _loadOffline();
@@ -800,7 +807,7 @@ class AppController extends ChangeNotifier {
     if (cached.existsSync() && running) {
       try {
         final path = '${l.home}/config.yaml';
-        File(path).writeAsStringSync(_build(cached.readAsStringSync()));
+        File(path).writeAsStringSync(await _buildAsync(cached.readAsStringSync()));
         _applySplit();
         await api?.reload(path);
         await loadProxies();
@@ -1011,21 +1018,42 @@ class AppController extends ChangeNotifier {
   }
 
   /// Группы и серверы из сохранённого конфига активной подписки (VPN выключен).
+  int _offlineGen = 0;
+
   void _loadOffline() {
     final l = local;
     final id = l?.activeId;
-    _offline = null;
-    proxies = const {};
-    if (l == null || id == null) return;
-    try {
-      final f = File(l.profileConfig(id));
-      if (!f.existsSync()) return;
-      final sel = Selections(l.home);
-      _offline = OfflineConfig.parse(f.readAsStringSync(), selected: sel.read(id), last: sel.readLast(id));
-      proxies = _offline!.proxies;
-    } on Object {
-      // повреждённый конфиг: серверы появятся после обновления подписки
+    final gen = ++_offlineGen;
+    if (l == null || id == null) {
+      _offline = null;
+      proxies = const {};
+      return;
     }
+    final f = File(l.profileConfig(id));
+    if (!f.existsSync()) {
+      _offline = null;
+      proxies = const {};
+      return;
+    }
+    // Разбор в фоновом изоляте, чтобы не подвисал интерфейс.
+    unawaited(() async {
+      try {
+        final text = f.readAsStringSync();
+        final sel = Selections(l.home);
+        final selected = sel.read(id);
+        final last = sel.readLast(id);
+        final o = await Isolate.run(() => OfflineConfig.parse(text, selected: selected, last: last));
+        if (gen != _offlineGen || running) return;
+        _offline = o;
+        proxies = o.proxies;
+      } on Object {
+        if (gen != _offlineGen || running) return;
+        // повреждённый конфиг: серверы появятся после обновления подписки
+        _offline = null;
+        proxies = const {};
+      }
+      notifyListeners();
+    }());
   }
 
   /// После запуска ядра: выбрать серверы, отмеченные до подключения.

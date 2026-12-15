@@ -614,8 +614,9 @@ class ResourcesPage extends StatelessWidget {
 
   Future<void> _updateGeo(BuildContext context) async {
     final m = await app.updateGeo();
-    if (context.mounted)
+    if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m), duration: const Duration(seconds: 5)));
+    }
   }
 
   @override
