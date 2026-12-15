@@ -426,7 +426,9 @@ class _TopBar extends StatelessWidget {
   String _timer() {
     final s = app.since;
     if (s == null) return '';
-    final d = DateTime.now().difference(s);
+    // Часы телефона могут перевести назад (синхронизация времени): не уходим в минус.
+    var d = DateTime.now().difference(s);
+    if (d.isNegative) d = Duration.zero;
     String two(int n) => n.toString().padLeft(2, '0');
     return ' · ${two(d.inHours)}:${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)}';
   }
@@ -877,46 +879,54 @@ class LocationCard extends StatelessWidget {
               ),
             ),
           ),
-          AnimatedSize(
-            duration: Dur.slow,
-            curve: Dur.out,
-            alignment: Alignment.topCenter,
-            child: running
-                ? Column(
-                    children: [
-                      Divider(height: 1, color: c.line),
-                      IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: _SpeedPane(
-                                label: 'Загрузка',
-                                icon: Lu.arrowDown,
-                                value: app.speed.down,
-                                total: app.sessionDown,
-                                history: app.downHistory,
-                                color: c.chartDown,
-                                left: true,
-                              ),
+          // Раскрытие графиков зависит только от «подключено». AnimatedSize здесь
+          // перезапускал анимацию на каждом обновлении скорости (раз в секунду)
+          // и держал экран в постоянной перерисовке.
+          ClipRect(
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(end: running ? 1 : 0),
+              duration: Dur.slow,
+              curve: Dur.out,
+              builder: (context, v, child) => v == 0
+                  ? const SizedBox(width: double.infinity)
+                  : Align(alignment: Alignment.topCenter, heightFactor: v, child: child),
+              child: RepaintBoundary(
+                child: Column(
+                  children: [
+                    Divider(height: 1, color: c.line),
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            child: _SpeedPane(
+                              label: 'Загрузка',
+                              icon: Lu.arrowDown,
+                              value: app.speed.down,
+                              total: app.sessionDown,
+                              history: app.downHistory,
+                              color: c.chartDown,
+                              left: true,
                             ),
-                            VerticalDivider(width: 1, color: c.line),
-                            Expanded(
-                              child: _SpeedPane(
-                                label: 'Отдача',
-                                icon: Lu.arrowUp,
-                                value: app.speed.up,
-                                total: app.sessionUp,
-                                history: app.upHistory,
-                                color: c.chartUp,
-                              ),
+                          ),
+                          VerticalDivider(width: 1, color: c.line),
+                          Expanded(
+                            child: _SpeedPane(
+                              label: 'Отдача',
+                              icon: Lu.arrowUp,
+                              value: app.speed.up,
+                              total: app.sessionUp,
+                              history: app.upHistory,
+                              color: c.chartUp,
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                    ],
-                  )
-                : const SizedBox(width: double.infinity),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ],
       ),

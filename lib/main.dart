@@ -45,8 +45,8 @@ class FixErrorApp extends StatelessWidget {
         return MaterialApp(
           title: 'FixError',
           debugShowCheckedModeBanner: false,
-          theme: buildTheme(FxColors.lightTheme(accent: light)),
-          darkTheme: buildTheme(FxColors.darkTheme(oled: a.oled, accent: dark)),
+          theme: _theme('l$light', () => FxColors.lightTheme(accent: light)),
+          darkTheme: _theme('d${a.oled}$dark', () => FxColors.darkTheme(oled: a.oled, accent: dark)),
           themeMode: switch (a.themeMode) {
             'light' => ThemeMode.light,
             'system' => ThemeMode.system,
@@ -64,6 +64,12 @@ class FixErrorApp extends StatelessWidget {
     );
   }
 }
+
+/// Тема строится один раз на сочетание настроек. Иначе каждое обновление
+/// контроллера (раз в секунду при подключении) давало новую ThemeData,
+/// AnimatedTheme принимал её за смену темы и перерисовывал всё приложение.
+final _themes = <String, ThemeData>{};
+ThemeData _theme(String key, FxColors Function() colors) => _themes.putIfAbsent(key, () => buildTheme(colors()));
 
 /// Акцент для тёмной и светлой темы: выбор человека, иначе цвет
 /// провайдера (если не отключён), иначе платина и лесной зелёный.

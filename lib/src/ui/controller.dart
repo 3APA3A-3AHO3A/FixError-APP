@@ -647,6 +647,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> _poll() async {
+    final tick = _tick++;
     final s = await CoreChannel.status();
     final wasRunning = running;
     final changed = s.state != state || s.since != since;
@@ -658,7 +659,7 @@ class AppController extends ChangeNotifier {
         proxies = const {};
         pings.clear();
         unawaited(_applySelections().then((_) => checkExitIp()));
-      } else if (proxies.isEmpty || _tick++ % 10 == 0) {
+      } else if (proxies.isEmpty || tick % 10 == 0) {
         loadProxies();
       }
       if (_trafficSub == null) _watchTraffic();
@@ -673,7 +674,8 @@ class AppController extends ChangeNotifier {
       exitIp = null;
     }
     if (s.state.startsWith('error')) _fail(s.state.substring(6).trim());
-    if (_tick % 60 == 0) _autoUpdate();
+    // Первая проверка сразу после запуска, дальше раз в минуту (и без VPN тоже).
+    if (tick % 60 == 0) _autoUpdate();
     // Без VPN и без перемен не перестраиваем весь интерфейс каждую секунду.
     if (running || changed || wasRunning || _awaitingStart) notifyListeners();
   }
@@ -711,7 +713,10 @@ class AppController extends ChangeNotifier {
     final hours = updateHours;
     if (hours <= 0) return;
     final at = i.updatedAt;
-    if (at != null && DateTime.now().difference(at) < Duration(hours: hours)) return;
+    // Окно «скоро закончится» по старым данным могло бы висеть зря (подписку
+    // уже продлили): тогда сверяемся с провайдером чаще, раз в 15 минут.
+    final every = renewAlert != null ? const Duration(minutes: 15) : Duration(hours: hours);
+    if (at != null && DateTime.now().difference(at) < every) return;
     refresh(quiet: true);
   }
 

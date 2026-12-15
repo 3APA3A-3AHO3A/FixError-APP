@@ -1090,12 +1090,52 @@ Future<String?> _svg(String url) => _svgCache.putIfAbsent(url, () async {
   try {
     final r = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 10));
     if (r.statusCode != 200 || !r.body.contains('<svg')) return null;
-    return r.body;
+    return svgStripBackdrop(r.body);
   } on Object {
     _svgCache.remove(url);
     return null;
   }
 });
+
+/// Убирает у значка провайдера собственную подложку: первый `<rect>` на весь
+/// viewBox (часто полупрозрачный квадрат со скруглением). В карточке он
+/// давал «плашку в плашке», а сам значок занимал лишь середину. Если рисунок
+/// сдвинут внутрь через `translate(a b)`, поля обрезаются, и значок
+/// заполняет отведённое место целиком.
+String svgStripBackdrop(String svg) {
+  final vb = RegExp(r'''viewBox\s*=\s*["']\s*([-\d.]+)[\s,]+([-\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)\s*["']''')
+      .firstMatch(svg);
+  if (vb == null) return svg;
+  final x0 = double.parse(vb.group(1)!), y0 = double.parse(vb.group(2)!);
+  final w = double.parse(vb.group(3)!), h = double.parse(vb.group(4)!);
+  final open = RegExp(r'<svg\b[^>]*>').firstMatch(svg);
+  if (open == null) return svg;
+  final rest = svg.substring(open.end);
+  final rect = RegExp(r'^\s*<rect\b([^>]*?)/?>(\s*</rect>)?').firstMatch(rest);
+  if (rect == null) return svg;
+  double? attr(String a) {
+    final m = RegExp('\\b$a\\s*=\\s*["\']\\s*([-\\d.]+)(%?)').firstMatch(rect.group(1)!);
+    if (m == null) return null;
+    final v = double.parse(m.group(1)!);
+    return m.group(2) == '%' ? v / 100 * (a == 'width' || a == 'x' ? w : h) : v;
+  }
+
+  final rw = attr('width'), rh = attr('height');
+  if (rw == null || rh == null || (rw - w).abs() > w * 0.02 || (rh - h).abs() > h * 0.02) return svg;
+  if (((attr('x') ?? x0) - x0).abs() > 0.5 || ((attr('y') ?? y0) - y0).abs() > 0.5) return svg;
+  var body = rest.substring(rect.end);
+  var head = open.group(0)!;
+  final tr = RegExp(r'''^\s*<g\b[^>]*transform\s*=\s*["']\s*translate\(\s*([\d.]+)[\s,]+([\d.]+)\s*\)''')
+      .firstMatch(body);
+  if (tr != null) {
+    final a = double.parse(tr.group(1)!), b = double.parse(tr.group(2)!);
+    if (a > 0 && b > 0 && a * 2 < w && b * 2 < h) {
+      String n(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
+      head = head.replaceFirst(vb.group(0)!, 'viewBox="${n(x0 + a)} ${n(y0 + b)} ${n(w - 2 * a)} ${n(h - 2 * b)}"');
+    }
+  }
+  return '${svg.substring(0, open.start)}$head$body';
+}
 
 /// Одноцветная ли SVG: не больше одного явного цвета заливки и обводки
 /// (none, currentColor и прозрачные не в счёт).
