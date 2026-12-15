@@ -65,19 +65,19 @@ flutter:
   uses-material-design: true
 
   assets:
-    - assets/fonts/Inter-OFL.txt
+    - assets/fonts/Onest-OFL.txt
     - assets/fonts/Lucide-LICENSE.txt
     - assets/flags/
     - assets/brand/
 
   fonts:
-    - family: Inter
+    - family: Onest
       fonts:
-        - asset: assets/fonts/Inter-400.ttf
+        - asset: assets/fonts/Onest-400.ttf
           weight: 400
-        - asset: assets/fonts/Inter-500.ttf
+        - asset: assets/fonts/Onest-500.ttf
           weight: 500
-        - asset: assets/fonts/Inter-600.ttf
+        - asset: assets/fonts/Onest-600.ttf
           weight: 600
     - family: Lucide
       fonts:

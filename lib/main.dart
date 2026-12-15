@@ -13,7 +13,7 @@ void main() {
   // и запуск обрывается на чёрном экране.
   WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(() async* {
-    for (final (pkg, file) in [('Inter', 'Inter-OFL.txt'), ('Lucide', 'Lucide-LICENSE.txt')]) {
+    for (final (pkg, file) in [('Onest', 'Onest-OFL.txt'), ('Lucide', 'Lucide-LICENSE.txt')]) {
       yield LicenseEntryWithLineBreaks([pkg], await rootBundle.loadString('assets/fonts/$file'));
     }
   });
