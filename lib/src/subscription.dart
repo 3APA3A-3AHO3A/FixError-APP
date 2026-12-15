@@ -102,10 +102,11 @@ class SubscriptionInfo {
       download: usage['download'] ?? 0,
       total: usage['total'] ?? 0,
       expire: exp == null || exp == 0 ? null : DateTime.fromMillisecondsSinceEpoch(exp * 1000, isUtc: true),
-      supportUrl: h('support-url'),
+      // Открываются кнопками: только https и tg://, не произвольные схемы.
+      supportUrl: buttonUrl(h('support-url')),
       announce: h('announce'),
       updateHours: int.tryParse(headers['profile-update-interval']?.trim() ?? ''),
-      webPage: h('profile-web-page-url'),
+      webPage: buttonUrl(h('profile-web-page-url')),
       updatedAt: DateTime.now(),
       policy: ProviderPolicy.fromHeaders(headers, decodeHeaderValue),
     );
@@ -273,13 +274,28 @@ String buildCoreConfig(
     'external-ui-url',
     'external-controller-tls',
     'external-controller-unix',
+    'external-controller-pipe',
+    // Входящие от провайдера: открыли бы на телефоне порты без пароля, через
+    // которые любое приложение узнаёт адрес сервера VPN или видит, что VPN включён.
+    'listeners',
+    'tunnels',
+    'tuic-server',
+    'ss-config',
+    'vmess-config',
+    'authentication',
+    'skip-auth-prefixes',
+    // DoH-сервер на порту управления работает без секрета.
+    'external-doh-server',
+    // Только для Linux с root; приложению не нужны.
+    'iptables',
+    'ebpf',
   ]) {
     cfg.remove(k);
   }
   cfg['allow-lan'] = false;
   cfg['bind-address'] = '127.0.0.1';
   final o = options;
-  final listeners = <Object?>[for (final l in (cfg['listeners'] as List? ?? const [])) l];
+  final listeners = <Object?>[];
   if (o.localProxyPort != null && o.localProxyAuth != null) {
     final auth = o.localProxyAuth!.split(':');
     listeners.add({
@@ -291,9 +307,9 @@ String buildCoreConfig(
         {'username': auth.first, 'password': auth.length > 1 ? auth[1] : ''},
       ],
     });
-    // Иначе 127.0.0.1 пропускается без пароля и прокси доступен любому приложению.
-    cfg['skip-auth-prefixes'] = <String>[];
   }
+  // Иначе 127.0.0.1 пропускается без пароля и прокси доступен любому приложению.
+  cfg['skip-auth-prefixes'] = <String>[];
   if (o.lan) {
     listeners.add({'name': 'fixerror-lan', 'type': 'mixed', 'listen': '0.0.0.0', 'port': o.lanPort});
   }
@@ -325,7 +341,16 @@ String buildCoreConfig(
   }
   cfg['external-controller'] = '127.0.0.1:$controllerPort';
   cfg['secret'] = secret;
+  // Браузер на телефоне не должен обращаться к управлению ядром (по умолчанию
+  // ядро разрешает любые сайты). Сам интерфейс заголовок Origin не шлёт.
+  cfg['external-controller-cors'] = {
+    'allow-origins': ['https://fixerror.invalid'],
+    'allow-private-network': false,
+  };
   cfg['find-process-mode'] = 'off';
+  // При debug ядро открывает /debug (pprof) на порту управления без секрета
+  // и пишет в журнал каждый посещённый адрес.
+  if (cfg['log-level'] == 'debug') cfg['log-level'] = 'info';
   // Пока приложение обкатываем: в журнале видны и ошибки соединений с серверами.
   if (cfg['log-level'] == 'error' || cfg['log-level'] == 'silent') cfg['log-level'] = 'warning';
   cfg['profile'] = {'store-selected': true, 'store-fake-ip': true};
