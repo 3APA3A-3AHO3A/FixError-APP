@@ -27,9 +27,10 @@ rules:
 
 void main() {
   test('конфиг ядра: TUN по дескриптору, управление только локально', () {
-    final cfg = jsonDecode(buildCoreConfig(_sub, controllerPort: 19090, secret: 's')) as Map;
+    final cfg = jsonDecode(buildCoreConfig(_sub, controllerSocket: 'api.sock', secret: 's')) as Map;
     expect(cfg['mixed-port'], isNull);
-    expect(cfg['external-controller'], '127.0.0.1:19090');
+    expect(cfg['external-controller'], isNull, reason: 'никакого порта управления на 127.0.0.1');
+    expect(cfg['external-controller-unix'], 'api.sock');
     expect(cfg['secret'], 's');
     expect(cfg['allow-lan'], false);
     expect((cfg['tun'] as Map)['file-descriptor'], 3);
@@ -41,7 +42,7 @@ void main() {
 
   test('подписка без серверов mihomo отклоняется', () {
     expect(
-      () => buildCoreConfig('dmxlc3M6Ly8=', controllerPort: 1, secret: 's'),
+      () => buildCoreConfig('dmxlc3M6Ly8=', controllerSocket: 'api.sock', secret: 's'),
       throwsA(isA<SubscriptionException>()),
     );
   });
@@ -136,7 +137,7 @@ void main() {
     final cfg = jsonDecode(
       buildCoreConfig(
         _sub,
-        controllerPort: 1,
+        controllerSocket: 'api.sock',
         secret: 's',
         options: const CoreOptions(
           mode: 'global',

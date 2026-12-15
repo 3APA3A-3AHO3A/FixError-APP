@@ -26,12 +26,13 @@ dns:
     "+.example.org": https://1.1.1.1/dns-query
   nameserver: [https://8.8.8.8/dns-query]
 ''';
-    final built = buildCoreConfig(sub, controllerPort: 19090, secret: 's');
-    final c = jsonDecode(probeCoreConfig(built, 19091)) as Map;
+    final built = buildCoreConfig(sub, controllerSocket: 'api.sock', secret: 's');
+    final c = jsonDecode(probeCoreConfig(built, 'api.sock')) as Map;
     expect(c.containsKey('tun'), isFalse);
     expect(c.containsKey('rule-providers'), isFalse);
     expect(c['rules'], ['MATCH,DIRECT']);
-    expect(c['external-controller'], '127.0.0.1:19091');
+    expect(c['external-controller'], isNull);
+    expect(c['external-controller-unix'], 'api.sock');
     expect(c['secret'], 's');
     expect((c['proxies'] as List).length, 2);
     final dns = c['dns'] as Map;
@@ -51,7 +52,7 @@ proxy-groups:
     final c = jsonDecode(
       buildCoreConfig(
         sub,
-        controllerPort: 1,
+        controllerSocket: 'api.sock',
         secret: 's',
         options: const CoreOptions(localProxyPort: 2, localProxyAuth: 'u:p'),
       ),

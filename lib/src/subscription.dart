@@ -212,6 +212,7 @@ class CoreOptions {
     this.dns,
     this.lan = false,
     this.lanPort = 7890,
+    this.lanAuth,
     this.localProxyPort,
     this.localProxyAuth,
     this.geoAutoUpdate,
@@ -239,6 +240,9 @@ class CoreOptions {
   final bool lan;
   final int lanPort;
 
+  /// Логин:пароль прокси для локальной сети; null — без пароля.
+  final String? lanAuth;
+
   /// Служебный прокси для самого приложения (внешний IP): только 127.0.0.1, с паролем.
   final int? localProxyPort;
   final String? localProxyAuth;
@@ -255,7 +259,7 @@ const dnsPresets = <String, List<String>>{
 
 String buildCoreConfig(
   String body, {
-  required int controllerPort,
+  required String controllerSocket,
   required String secret,
   CoreOptions options = const CoreOptions(),
 }) {
@@ -302,23 +306,34 @@ String buildCoreConfig(
   cfg['bind-address'] = '127.0.0.1';
   final o = options;
   final listeners = <Object?>[];
+  // Служебный прокси приложения (внешний IP) есть, только пока он нужен
+  // (тумблер «Внешний IP»), на случайном порту и с паролем. UDP выключен:
+  // в SOCKS5 он работает без пароля, и через него любое приложение узнало бы
+  // адрес сервера VPN.
   if (o.localProxyPort != null && o.localProxyAuth != null) {
-    final auth = o.localProxyAuth!.split(':');
     listeners.add({
       'name': 'fixerror-app',
       'type': 'mixed',
       'listen': '127.0.0.1',
       'port': o.localProxyPort,
+      'udp': false,
       'proxy': ?(o.exitProxy ?? _firstGroup(cfg)),
-      'users': [
-        {'username': auth.first, 'password': auth.length > 1 ? auth[1] : ''},
-      ],
+      'users': [_user(o.localProxyAuth!)],
     });
   }
   // Иначе 127.0.0.1 пропускается без пароля и прокси доступен любому приложению.
   cfg['skip-auth-prefixes'] = <String>[];
   if (o.lan) {
-    listeners.add({'name': 'fixerror-lan', 'type': 'mixed', 'listen': '0.0.0.0', 'port': o.lanPort});
+    // С паролем: без него любое приложение на телефоне узнаёт через этот порт
+    // адрес сервера VPN. UDP выключен по той же причине.
+    listeners.add({
+      'name': 'fixerror-lan',
+      'type': 'mixed',
+      'listen': '0.0.0.0',
+      'port': o.lanPort,
+      'udp': false,
+      'users': o.lanAuth == null ? <Object?>[] : [_user(o.lanAuth!)],
+    });
   }
   if (listeners.isNotEmpty) cfg['listeners'] = listeners;
   if (o.mode != null) cfg['mode'] = o.mode;
@@ -346,7 +361,10 @@ String buildCoreConfig(
     }
     cfg['sniffer'] = sn;
   }
-  cfg['external-controller'] = '127.0.0.1:$controllerPort';
+  // Управление ядром — только через unix-сокет в папке приложения: порт на
+  // 127.0.0.1 (как 9090/19090 у Clash) видят сканеры VPN в других приложениях.
+  cfg.remove('external-controller');
+  cfg['external-controller-unix'] = controllerSocket;
   cfg['secret'] = secret;
   // Браузер на телефоне не должен обращаться к управлению ядром (по умолчанию
   // ядро разрешает любые сайты). Сам интерфейс заголовок Origin не шлёт.
@@ -388,7 +406,7 @@ String buildCoreConfig(
 /// Конфиг ядра для пинга без VPN (из готового [buildCoreConfig]): без TUN,
 /// своих прокси-портов и правил, свой порт управления. Серверы, группы и
 /// DNS провайдера остаются, поэтому замер тот же, что и при включённом VPN.
-String probeCoreConfig(String built, int controllerPort) {
+String probeCoreConfig(String built, String controllerSocket) {
   final cfg = Map<String, Object?>.from(jsonDecode(built) as Map);
   for (final k in [
     'tun',
@@ -402,7 +420,7 @@ String probeCoreConfig(String built, int controllerPort) {
     cfg.remove(k);
   }
   cfg['rules'] = ['MATCH,DIRECT'];
-  cfg['external-controller'] = '127.0.0.1:$controllerPort';
+  cfg['external-controller-unix'] = controllerSocket;
   cfg['profile'] = {'store-selected': false, 'store-fake-ip': false};
   final dns = cfg['dns'] is Map ? Map<String, Object?>.from(cfg['dns'] as Map) : <String, Object?>{};
   dns['enable'] = true;
@@ -425,6 +443,13 @@ String probeCoreConfig(String built, int controllerPort) {
   }
   cfg['dns'] = dns;
   return const JsonEncoder.withIndent('  ').convert(cfg);
+}
+
+Map<String, String> _user(String auth) {
+  final i = auth.indexOf(':');
+  return i < 0
+      ? {'username': auth, 'password': ''}
+      : {'username': auth.substring(0, i), 'password': auth.substring(i + 1)};
 }
 
 String? _firstGroup(Map<String, Object?> cfg) {

@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 
 /// Связь с платформенной частью: VPN и процесс ядра.
 class CoreChannel {
@@ -107,6 +108,21 @@ class LocalState {
   /// id устройства, чтобы переустановка приложения не занимала новое место в лимите.
   String get hwid => _read('hwid', () => deviceId ?? _hex(16));
   String get secret => _read('secret', () => _hex(24));
+
+  /// Пароль служебного прокси приложения (внешний IP): отдельный от секрета
+  /// управления ядром, чтобы утечка одного не открывала другое.
+  String get proxyAuth => _read('proxy-auth', () => 'fx:${_hex(16)}');
+
+  /// Порт служебного прокси приложения: случайный на установку, а не общий
+  /// для всех известный (такие порты сканеры VPN проверяют первыми).
+  int get proxyPort => int.tryParse(_read('proxy-port', () => '${20000 + Random.secure().nextInt(40000)}')) ?? 17891;
+
+  /// Логин и пароль прокси для локальной сети (видны в настройках).
+  String get lanAuth => _read('lan-auth', () => 'fixerror:${_hex(6)}');
+
+  /// Сокет управления ядром в папке приложения: другим приложениям он
+  /// недоступен, и на 127.0.0.1 нет порта, по которому видно ядро.
+  String get apiSocket => '$home/$apiSocketName';
   // ───────── Профили (подписки) ─────────
   // profiles.json: {"active": id, "items": [{"id", "url", "info"}]}.
   // Сведения о подписке (название, трафик, срок) хранятся, чтобы показывать
@@ -256,10 +272,16 @@ class LocalState {
   set prefs(Map<String, Object?> v) => File('$home/prefs.json').writeAsStringSync(jsonEncode(v));
 }
 
-/// REST API ядра (external-controller) на 127.0.0.1.
+/// Имя unix-сокета управления ядром (в папке ядра, путь задаёт `-d`).
+const apiSocketName = 'api.sock';
+
+/// REST API ядра (external-controller-unix): unix-сокет в папке приложения,
+/// а не порт на 127.0.0.1, который видят и сканируют другие приложения.
 class CoreApi {
-  CoreApi(this.port, this.secret, {String? testUrl, this.timeoutMs = 5000}) : testUrl = testUrl ?? _testUrl;
-  final int port;
+  CoreApi(this.socket, this.secret, {String? testUrl, this.timeoutMs = 5000}) : testUrl = testUrl ?? _testUrl;
+
+  /// Путь к unix-сокету ядра.
+  final String socket;
   final String secret;
 
   /// Тайм-аут проверки задержки, мс.
@@ -268,12 +290,39 @@ class CoreApi {
   /// Адрес проверки задержки (провайдер может задать свой).
   final String testUrl;
 
-  Uri _u(String path) => Uri.parse('http://127.0.0.1:$port$path');
+  Uri _u(String path) => Uri.parse('http://core$path');
   Map<String, String> get _h => {'Authorization': 'Bearer $secret'};
+
+  /// HTTP-клиент, который соединяется с сокетом ядра вместо адреса из URL.
+  http.Client _client() {
+    final addr = InternetAddress(socket, type: InternetAddressType.unix);
+    final c = HttpClient()
+      ..connectionFactory = ((uri, proxyHost, proxyPort) => Socket.startConnect(addr, 0))
+      ..findProxy = ((_) => 'DIRECT');
+    return IOClient(c);
+  }
+
+  Future<http.Response> _get(Uri u, {Map<String, String>? headers}) => _with((c) => c.get(u, headers: headers));
+  Future<http.Response> _put(Uri u, {Map<String, String>? headers, Object? body}) =>
+      _with((c) => c.put(u, headers: headers, body: body));
+  Future<http.Response> _patch(Uri u, {Map<String, String>? headers, Object? body}) =>
+      _with((c) => c.patch(u, headers: headers, body: body));
+  Future<http.Response> _post(Uri u, {Map<String, String>? headers, Object? body}) =>
+      _with((c) => c.post(u, headers: headers, body: body));
+  Future<http.Response> _delete(Uri u, {Map<String, String>? headers}) => _with((c) => c.delete(u, headers: headers));
+
+  Future<T> _with<T>(Future<T> Function(http.Client c) f) async {
+    final c = _client();
+    try {
+      return await f(c);
+    } finally {
+      c.close();
+    }
+  }
 
   Future<String?> version() async {
     try {
-      final r = await http.get(_u('/version'), headers: _h).timeout(const Duration(seconds: 2));
+      final r = await _get(_u('/version'), headers: _h).timeout(const Duration(seconds: 2));
       return r.statusCode == 200 ? (jsonDecode(r.body) as Map)['version'] as String? : null;
     } on Exception {
       return null;
@@ -282,14 +331,14 @@ class CoreApi {
 
   /// Все прокси и группы ядра.
   Future<Map<String, ProxyNode>> proxies() async {
-    final r = await http.get(_u('/proxies'), headers: _h).timeout(const Duration(seconds: 3));
+    final r = await _get(_u('/proxies'), headers: _h).timeout(const Duration(seconds: 3));
     final m = (jsonDecode(utf8.decode(r.bodyBytes)) as Map)['proxies'] as Map;
     return {for (final e in m.entries) e.key as String: ProxyNode.fromJson(e.key as String, e.value as Map)};
   }
 
   /// Скорость: поток {up, down} байт в секунду раз в секунду.
   Stream<({int up, int down})> traffic() async* {
-    final c = http.Client();
+    final c = _client();
     try {
       final req = http.Request('GET', _u('/traffic'))..headers.addAll(_h);
       final res = await c.send(req);
@@ -306,7 +355,7 @@ class CoreApi {
   }
 
   Future<void> select(String group, String proxy) async {
-    await http.put(
+    await _put(
       _u('/proxies/${Uri.encodeComponent(group)}'),
       headers: {..._h, 'Content-Type': 'application/json'},
       body: jsonEncode({'name': proxy}),
@@ -315,53 +364,53 @@ class CoreApi {
 
   /// Перечитать конфиг с диска без разрыва VPN.
   Future<bool> reload(String path) async {
-    final r = await http
-        .put(
-          _u('/configs?force=true'),
-          headers: {..._h, 'Content-Type': 'application/json'},
-          body: jsonEncode({'path': path}),
-        )
-        .timeout(const Duration(seconds: 15));
+    final r = await _put(
+      _u('/configs?force=true'),
+      headers: {..._h, 'Content-Type': 'application/json'},
+      body: jsonEncode({'path': path}),
+    ).timeout(const Duration(seconds: 15));
     return r.statusCode == 204 || r.statusCode == 200;
   }
 
   /// Изменить настройки ядра на ходу (mode, ipv6 …), без перезапуска.
   Future<bool> patchConfigs(Map<String, Object?> body) async {
-    final r = await http
-        .patch(_u('/configs'), headers: {..._h, 'Content-Type': 'application/json'}, body: jsonEncode(body))
-        .timeout(const Duration(seconds: 5));
+    final r = await _patch(
+      _u('/configs'),
+      headers: {..._h, 'Content-Type': 'application/json'},
+      body: jsonEncode(body),
+    ).timeout(const Duration(seconds: 5));
     return r.statusCode == 204 || r.statusCode == 200;
   }
 
   /// Скачать geo-файлы заново (адреса — из конфига).
   Future<bool> updateGeo() async {
-    final r = await http
-        .post(_u('/configs/geo'), headers: {..._h, 'Content-Type': 'application/json'}, body: '{}')
-        .timeout(const Duration(seconds: 120));
+    final r = await _post(
+      _u('/configs/geo'),
+      headers: {..._h, 'Content-Type': 'application/json'},
+      body: '{}',
+    ).timeout(const Duration(seconds: 120));
     return r.statusCode == 204 || r.statusCode == 200;
   }
 
   /// Активные соединения.
   Future<List<Conn>> connections() async {
-    final r = await http.get(_u('/connections'), headers: _h).timeout(const Duration(seconds: 3));
+    final r = await _get(_u('/connections'), headers: _h).timeout(const Duration(seconds: 3));
     final m = jsonDecode(utf8.decode(r.bodyBytes)) as Map;
     return [for (final c in (m['connections'] as List? ?? const [])) Conn.fromJson(c as Map)];
   }
 
-  Future<void> closeConnection(String id) => http.delete(_u('/connections/${Uri.encodeComponent(id)}'), headers: _h);
+  Future<void> closeConnection(String id) => _delete(_u('/connections/${Uri.encodeComponent(id)}'), headers: _h);
 
-  Future<void> closeAll() => http.delete(_u('/connections'), headers: _h);
+  Future<void> closeAll() => _delete(_u('/connections'), headers: _h);
 
   Future<int?> delay(String proxy) async {
-    final r = await http
-        .get(
-          _u(
-            '/proxies/${Uri.encodeComponent(proxy)}/delay'
-            '?url=${Uri.encodeQueryComponent(testUrl)}&timeout=$timeoutMs',
-          ),
-          headers: _h,
-        )
-        .timeout(Duration(milliseconds: timeoutMs + 2000));
+    final r = await _get(
+      _u(
+        '/proxies/${Uri.encodeComponent(proxy)}/delay'
+        '?url=${Uri.encodeQueryComponent(testUrl)}&timeout=$timeoutMs',
+      ),
+      headers: _h,
+    ).timeout(Duration(milliseconds: timeoutMs + 2000));
     return r.statusCode == 200 ? (jsonDecode(r.body) as Map)['delay'] as int? : null;
   }
 }

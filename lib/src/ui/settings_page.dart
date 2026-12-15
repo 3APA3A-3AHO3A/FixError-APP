@@ -478,6 +478,21 @@ class GeneralPage extends StatelessWidget {
               locked: !app.can('lan'),
               trailing: Toggle(value: app.lan, onChanged: app.can('lan') ? app.setLan : null),
             ),
+            if (app.lan && app.lanAuth != null)
+              Row2(
+                'Логин и пароль прокси',
+                icon: Lu.lock,
+                subtitle: app.lanAuth!.replaceFirst(':', ' · '),
+                chevron: false,
+                trailing: Icon(Lu.copy, size: 18, color: context.fx.muted),
+                onTap: () async {
+                  await Clipboard.setData(ClipboardData(text: app.lanAuth!));
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context)
+                        .showSnackBar(const SnackBar(content: Text('Логин:пароль скопированы')));
+                  }
+                },
+              ),
           ],
         ),
         const SectionLabel('Проверка'),
