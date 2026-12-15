@@ -103,6 +103,8 @@ class _HomePageState extends State<HomePage> {
     if (i == _tab) return;
     HapticFeedback.selectionClick();
     setState(() => _tab = i);
+    // Открыли «Серверы» — пинги перемеряются сами (не чаще раза в минуту).
+    if (i == 1 && app.shows('servers')) app.autoPing();
   }
 
   @override

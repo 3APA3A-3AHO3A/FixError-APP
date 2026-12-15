@@ -239,7 +239,7 @@ class FixVpnService : VpnService() {
         val n = builder
             .setContentTitle("FixError")
             .setContentText("Защищено")
-            .setSmallIcon(R.drawable.ic_stat_shield)
+            .setSmallIcon(R.drawable.ic_stat_fixerror)
             .setContentIntent(open)
             .setOngoing(true)
             .addAction(

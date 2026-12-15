@@ -15,7 +15,10 @@ class UpdatedReceiver : BroadcastReceiver() {
         val sp = context.getSharedPreferences("app", Context.MODE_PRIVATE)
         if (!sp.getBoolean(SELF_UPDATE, false)) return
         sp.edit().remove(SELF_UPDATE).apply()
-        ProviderCheckJob.notify(context, NOTIFY_ID, "FixError обновлён", "Нажмите, чтобы открыть", null)
+        ProviderCheckJob.notify(
+            context, NOTIFY_ID, "FixError обновлён", "Нажмите, чтобы открыть", null,
+            channel = "app-update", channelName = "Обновления приложения",
+        )
     }
 
     companion object {

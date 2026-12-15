@@ -785,14 +785,18 @@ class AppController extends ChangeNotifier {
     _cleanUpdates();
     final first = await CoreChannel.takeLink();
     if (first != null) _onLink(first);
+    _watchLifecycle();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _poll());
     await _poll();
+    // Первый замер, когда загрузится список серверов (с VPN или из сохранённого конфига).
+    unawaited(Future<void>.delayed(const Duration(seconds: 2), autoPing));
     if (autoConnect && hasSubscription && state == 'stopped') unawaited(connect());
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _lifecycle?.dispose();
     unawaited(_stopProbe());
     _trafficSub?.cancel();
     _errors.close();
@@ -816,8 +820,13 @@ class AppController extends ChangeNotifier {
     if (running) {
       if (!wasRunning) {
         proxies = const {};
-        pings.clear();
-        unawaited(_applySelections().then((_) => checkExitIp()));
+        // Старые пинги остаются на экране, пока не придут новые замеры.
+        unawaited(
+          _applySelections().then((_) {
+            unawaited(checkExitIp());
+            autoPing(force: true);
+          }),
+        );
       } else if (proxies.isEmpty || tick % 10 == 0) {
         loadProxies();
       }
@@ -825,8 +834,9 @@ class AppController extends ChangeNotifier {
     } else if (wasRunning) {
       _trafficSub?.cancel();
       _trafficSub = null;
-      pings.clear();
       _loadOffline();
+      // Без VPN серверы перемеряются через пробное ядро; список уже из сохранённого конфига.
+      unawaited(Future<void>.delayed(const Duration(seconds: 2), () => autoPing(force: true)));
       speed = (up: 0, down: 0);
       upHistory.clear();
       downHistory.clear();
@@ -838,6 +848,8 @@ class AppController extends ChangeNotifier {
       _autoUpdate();
       _autoCheckAppUpdate();
     }
+    // Пинги сами перемеряются раз в 3 минуты, но только пока приложение на экране.
+    if (tick > 0 && tick % 180 == 0) autoPing();
     // Без VPN и без перемен не перестраиваем весь интерфейс каждую секунду.
     if (running || changed || wasRunning || _awaitingStart) notifyListeners();
   }
@@ -1432,6 +1444,35 @@ class AppController extends ChangeNotifier {
   Future<void> pingGroup(String group) => pingAll([group]);
 
   /// Пинг всех вариантов нескольких групп: общий сервер меряется один раз.
+  /// Приложение на экране: автозамеры пинга только тогда (в фоне — ни одного, ради батареи).
+  bool _visible = true;
+  AppLifecycleListener? _lifecycle;
+  DateTime? _autoPingAt;
+
+  void _watchLifecycle() {
+    _lifecycle = AppLifecycleListener(
+      onStateChange: (s) {
+        final v = s == AppLifecycleState.resumed;
+        if (v == _visible) return;
+        _visible = v;
+        if (v) autoPing();
+      },
+    );
+  }
+
+  /// Перемерить пинг всех видимых групп, как FlClashX: при открытии приложения
+  /// и вкладки «Серверы», после подключения и отключения и раз в 3 минуты.
+  /// Без [force] — не чаще раза в минуту. Только пока приложение на экране.
+  void autoPing({bool force = false}) {
+    if (!_visible || proxies.isEmpty || pinging.isNotEmpty) return;
+    final now = DateTime.now();
+    if (!force && _autoPingAt != null && now.difference(_autoPingAt!) < const Duration(minutes: 1)) return;
+    final groups = [for (final g in visibleGroups(proxies)) g.name];
+    if (groups.isEmpty) return;
+    _autoPingAt = now;
+    unawaited(pingAll(groups));
+  }
+
   Future<void> pingAll(Iterable<String> groups) async {
     final todo = <String>{
       for (final group in groups)
