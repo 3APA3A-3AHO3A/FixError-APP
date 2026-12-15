@@ -74,7 +74,8 @@ class ProviderCheckJob : JobService() {
             if (prefs?.optBoolean("notify", true) == false) return
             val target = readJson(File(home, "notify-target.json")) ?: return
             val url = target.optString("url")
-            if (!url.startsWith("https://") && !url.startsWith("http://")) return
+            // Ссылка подписки содержит ключ доступа, а запрос — HWID: только https.
+            if (!url.startsWith("https://")) return
 
             val conn = URL(url).openConnection() as HttpURLConnection
             val h = HashMap<String, String>()
