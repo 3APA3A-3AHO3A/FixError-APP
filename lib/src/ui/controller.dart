@@ -622,6 +622,7 @@ class AppController extends ChangeNotifier {
   Future<void> _poll() async {
     final s = await CoreChannel.status();
     final wasRunning = running;
+    final changed = s.state != state || s.since != since;
     state = s.state;
     since = s.since;
     if (state == 'running' || state == 'starting' || state.startsWith('error')) _startAsked = null;
@@ -646,7 +647,8 @@ class AppController extends ChangeNotifier {
     }
     if (s.state.startsWith('error')) _fail(s.state.substring(6).trim());
     if (_tick % 60 == 0) _autoUpdate();
-    notifyListeners();
+    // Без VPN и без перемен не перестраиваем весь интерфейс каждую секунду.
+    if (running || changed || wasRunning || _awaitingStart) notifyListeners();
   }
 
   /// Подписка из ссылки: fixerror://install-config?url=… (и clash://, clashmeta://),

@@ -434,29 +434,39 @@ class _TopBar extends StatelessWidget {
       height: 48,
       child: Row(
         children: [
-          AnimatedContainer(
-            duration: Dur.base,
-            height: 36,
-            padding: const EdgeInsets.fromLTRB(Sp.xs, 0, Sp.md + 2, 0),
-            decoration: BoxDecoration(
-              color: c.surface,
-              borderRadius: BorderRadius.circular(Rad.pill),
-              boxShadow: c.cardShadow,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Pulse(color: color, active: p != 'off', size: 7),
-                const SizedBox(width: 2),
-                AnimatedSwitcher(
-                  duration: Dur.fast,
-                  child: Text(
-                    text,
-                    key: ValueKey(p),
-                    style: Tx.num.copyWith(color: p == 'off' ? c.muted : c.text, fontWeight: FontWeight.w500),
+          Flexible(
+            child: AnimatedContainer(
+              duration: Dur.base,
+              height: 36,
+              padding: const EdgeInsets.fromLTRB(Sp.xs, 0, Sp.md + 2, 0),
+              decoration: BoxDecoration(
+                color: c.surface,
+                borderRadius: BorderRadius.circular(Rad.pill),
+                boxShadow: c.cardShadow,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Пульсирует только во время подключения: постоянная анимация
+                  // заставляла перерисовывать экран 60 раз в секунду и тратила батарею.
+                  RepaintBoundary(
+                    child: Pulse(color: color, active: p == 'connecting', size: 7),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 2),
+                  Flexible(
+                    child: AnimatedSwitcher(
+                      duration: Dur.fast,
+                      child: Text(
+                        text,
+                        key: ValueKey(p),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Tx.num.copyWith(color: p == 'off' ? c.muted : c.text, fontWeight: FontWeight.w500),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           const Spacer(),
