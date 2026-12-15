@@ -192,11 +192,19 @@ class ProviderCheckJob : JobService() {
             null
         }
 
-        fun notify(ctx: Context, id: Int, title: String, text: String, link: String?) {
+        fun notify(
+            ctx: Context,
+            id: Int,
+            title: String,
+            text: String,
+            link: String?,
+            channel: String = CHANNEL,
+            channelName: String = "Сообщения провайдера",
+        ) {
             val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
             if (Build.VERSION.SDK_INT >= 26) {
                 nm.createNotificationChannel(
-                    NotificationChannel(CHANNEL, "Сообщения провайдера", NotificationManager.IMPORTANCE_DEFAULT)
+                    NotificationChannel(channel, channelName, NotificationManager.IMPORTANCE_DEFAULT)
                 )
             }
             val open = if (link != null) Intent(Intent.ACTION_VIEW, Uri.parse(link))
@@ -204,11 +212,11 @@ class ProviderCheckJob : JobService() {
             val pi = PendingIntent.getActivity(
                 ctx, id, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, CHANNEL)
+            val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, channel)
             else @Suppress("DEPRECATION") Notification.Builder(ctx)
             nm.notify(
                 id,
-                b.setSmallIcon(R.drawable.ic_stat_shield)
+                b.setSmallIcon(R.drawable.ic_stat_fixerror)
                     .setContentTitle(title)
                     .setContentText(text)
                     .setStyle(Notification.BigTextStyle().bigText(text))
