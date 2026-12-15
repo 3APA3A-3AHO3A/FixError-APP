@@ -28,12 +28,26 @@ class CoreChannel {
   /// Ссылка, с которой открыли приложение (fixerror://, clash://), один раз.
   static Future<String?> takeLink() => _ch.invokeMethod<String>('takeLink');
 
-  /// Ссылки, пришедшие, пока приложение открыто.
-  static void onLink(void Function(String link) handler) {
+  /// Ссылки, пришедшие, пока приложение открыто, и итог установки обновления.
+  static void onEvents({
+    required void Function(String link) link,
+    required void Function(String status, String message) install,
+  }) {
     _ch.setMethodCallHandler((call) async {
-      if (call.method == 'link' && call.arguments is String) handler(call.arguments as String);
+      final a = call.arguments;
+      if (call.method == 'link' && a is String) link(a);
+      if (call.method == 'install' && a is Map) install('${a['status']}', '${a['message'] ?? ''}');
     });
   }
+
+  /// Архитектуры устройства, от предпочтительной.
+  static Future<List<String>> abis() async => await _ch.invokeListMethod<String>('abis') ?? const [];
+
+  /// Сверить SHA256 и передать APK системному установщику.
+  /// ok — установщик открыт; permission — нужно разрешить установку из FixError;
+  /// hash — файл не совпал с релизом; иначе текст ошибки.
+  static Future<String> installApk(String path, String sha256) async =>
+      await _ch.invokeMethod<String>('installApk', {'path': path, 'sha256': sha256}) ?? 'error';
 
   /// Приложения из лаунчера для раздельного туннелирования.
   static Future<List<AppEntry>> apps() async {
