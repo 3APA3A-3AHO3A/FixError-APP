@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import 'icons.dart';
@@ -143,12 +144,20 @@ class IconBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.fx;
-    return Container(
+    // Без подложки: плашка внутри карточки выглядела «блоком в блоке».
+    // Цвет — акцент темы, чтобы выбор акцента был виден по всему приложению.
+    final box = bg;
+    return SizedBox(
       width: size,
       height: size,
-      decoration: BoxDecoration(color: bg ?? c.raised, borderRadius: BorderRadius.circular(size * 0.3)),
-      alignment: Alignment.center,
-      child: Icon(icon, size: iconSize ?? size * 0.5, color: color ?? c.muted),
+      child: DecoratedBox(
+        decoration: box == null
+            ? const BoxDecoration()
+            : BoxDecoration(color: box, borderRadius: BorderRadius.circular(size * 0.3)),
+        child: Center(
+          child: Icon(icon, size: iconSize ?? size * 0.6, color: color ?? c.accent),
+        ),
+      ),
     );
   }
 }
@@ -397,7 +406,7 @@ class SectionLabel extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: Sp.xs),
                 child: Text(
                   action!,
-                  style: Tx.sub.copyWith(color: c.muted, fontWeight: FontWeight.w500),
+                  style: Tx.sub.copyWith(color: c.accent, fontWeight: FontWeight.w500),
                 ),
               ),
             ),
@@ -479,6 +488,7 @@ class Group extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       padding: const EdgeInsets.symmetric(vertical: Sp.xs),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
           for (var i = 0; i < children.length; i++) ...[
             if (i > 0) Divider(height: 1, indent: 64, endIndent: Sp.lg, color: c.line),
@@ -1040,30 +1050,105 @@ class GroupIcon extends StatelessWidget {
     final c = context.fx;
     final cc = countryCode(name);
     final fallback = cc != null
-        ? Flag(cc, size: size * 0.6)
-        : Icon(groupIconFor(name), size: size * 0.48, color: c.text);
+        ? Flag(cc, size: size * 0.8)
+        : Icon(groupIconFor(name), size: size * 0.75, color: c.accent);
     final u = url;
     Widget child = fallback;
     if (u != null && u.startsWith('https://')) {
       child = u.toLowerCase().endsWith('.svg')
-          ? SvgPicture.network(
-              u,
-              width: size * 0.5,
-              height: size * 0.5,
-              colorFilter: ColorFilter.mode(c.text, BlendMode.srcIn),
-              placeholderBuilder: (_) => fallback,
-              errorBuilder: (_, _, _) => fallback,
+          ? FutureBuilder<String?>(
+              future: _svg(u),
+              builder: (context, snap) {
+                final text = snap.data;
+                if (text == null) return fallback;
+                // Одноцветную иконку красим в цвет текста (видна в обеих темах),
+                // цветную (флаг, логотип) оставляем как есть: иначе она заливается
+                // одним цветом и превращается в сплошной прямоугольник.
+                return SvgPicture.string(
+                  text,
+                  width: size * 0.8,
+                  height: size * 0.8,
+                  colorFilter: svgIsMono(text) ? ColorFilter.mode(c.accent, BlendMode.srcIn) : null,
+                  errorBuilder: (_, _, _) => fallback,
+                );
+              },
             )
-          : Image.network(u, width: size * 0.5, height: size * 0.5, errorBuilder: (_, _, _) => fallback);
+          : Image.network(u, width: size * 0.8, height: size * 0.8, errorBuilder: (_, _, _) => fallback);
     }
-    return Container(
+    // Без подложки внутри карточки: иконка или флаг прямо на поверхности.
+    return SizedBox(
       width: size,
       height: size,
-      decoration: BoxDecoration(color: c.raised, borderRadius: BorderRadius.circular(size * 0.32)),
-      alignment: Alignment.center,
-      child: child,
+      child: Center(child: child),
     );
   }
+}
+
+final _svgCache = <String, Future<String?>>{};
+
+Future<String?> _svg(String url) => _svgCache.putIfAbsent(url, () async {
+  try {
+    final r = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 10));
+    if (r.statusCode != 200 || !r.body.contains('<svg')) return null;
+    return svgStripBackdrop(r.body);
+  } on Object {
+    _svgCache.remove(url);
+    return null;
+  }
+});
+
+/// Убирает у значка провайдера собственную подложку: первый `<rect>` на весь
+/// viewBox (часто полупрозрачный квадрат со скруглением). В карточке он
+/// давал «плашку в плашке», а сам значок занимал лишь середину. Если рисунок
+/// сдвинут внутрь через `translate(a b)`, поля обрезаются, и значок
+/// заполняет отведённое место целиком.
+String svgStripBackdrop(String svg) {
+  final vb = RegExp(r'''viewBox\s*=\s*["']\s*([-\d.]+)[\s,]+([-\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)\s*["']''')
+      .firstMatch(svg);
+  if (vb == null) return svg;
+  final x0 = double.parse(vb.group(1)!), y0 = double.parse(vb.group(2)!);
+  final w = double.parse(vb.group(3)!), h = double.parse(vb.group(4)!);
+  final open = RegExp(r'<svg\b[^>]*>').firstMatch(svg);
+  if (open == null) return svg;
+  final rest = svg.substring(open.end);
+  final rect = RegExp(r'^\s*<rect\b([^>]*?)/?>(\s*</rect>)?').firstMatch(rest);
+  if (rect == null) return svg;
+  double? attr(String a) {
+    final m = RegExp('\\b$a\\s*=\\s*["\']\\s*([-\\d.]+)(%?)').firstMatch(rect.group(1)!);
+    if (m == null) return null;
+    final v = double.parse(m.group(1)!);
+    return m.group(2) == '%' ? v / 100 * (a == 'width' || a == 'x' ? w : h) : v;
+  }
+
+  final rw = attr('width'), rh = attr('height');
+  if (rw == null || rh == null || (rw - w).abs() > w * 0.02 || (rh - h).abs() > h * 0.02) return svg;
+  if (((attr('x') ?? x0) - x0).abs() > 0.5 || ((attr('y') ?? y0) - y0).abs() > 0.5) return svg;
+  var body = rest.substring(rect.end);
+  var head = open.group(0)!;
+  final tr = RegExp(r'''^\s*<g\b[^>]*transform\s*=\s*["']\s*translate\(\s*([\d.]+)[\s,]+([\d.]+)\s*\)''')
+      .firstMatch(body);
+  if (tr != null) {
+    final a = double.parse(tr.group(1)!), b = double.parse(tr.group(2)!);
+    if (a > 0 && b > 0 && a * 2 < w && b * 2 < h) {
+      String n(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
+      head = head.replaceFirst(vb.group(0)!, 'viewBox="${n(x0 + a)} ${n(y0 + b)} ${n(w - 2 * a)} ${n(h - 2 * b)}"');
+    }
+  }
+  return '${svg.substring(0, open.start)}$head$body';
+}
+
+/// Одноцветная ли SVG: не больше одного явного цвета заливки и обводки
+/// (none, currentColor и прозрачные не в счёт).
+bool svgIsMono(String svg) {
+  final colors = <String>{};
+  final re = RegExp(r'''(?:fill|stroke|stop-color)\s*[=:]\s*["']?\s*(#[0-9a-fA-F]{3,8}|rgba?\([^)]*\)|[a-zA-Z]+)''');
+  for (final m in re.allMatches(svg)) {
+    final v = m.group(1)!.toLowerCase();
+    if (v == 'none' || v == 'currentcolor' || v == 'transparent' || v == 'inherit') continue;
+    colors.add(v);
+    if (colors.length > 1) return false;
+  }
+  return true;
 }
 
 /// Название сервера: флаг рисуется SVG-кружком, а не эмодзи.
@@ -1111,6 +1196,36 @@ IconData groupIconFor(String name) {
 }
 
 /// Иконка своей кнопки провайдера по имени из заголовка.
+/// Кнопка провайдера: текст, ссылка, иконка.
+class ProviderLink {
+  const ProviderLink(this.text, this.url, this.icon, {this.primary = false});
+  final String text;
+  final String url;
+  final IconData icon;
+  final bool primary;
+}
+
+/// Убрать повторы: одна ссылка (без учёта схемы, регистра и «/» в конце) или
+/// одно название — одна кнопка. Остаётся первая, порядок сохраняется.
+List<ProviderLink> dedupeLinks(List<ProviderLink> links) {
+  String key(String u) =>
+      u.trim().toLowerCase().replaceFirst(RegExp(r'^https?://(www\.)?'), '').replaceFirst(RegExp(r'/+$'), '');
+  final urls = <String>{};
+  final names = <String>{};
+  return [
+    for (final l in links)
+      if (urls.add(key(l.url)) & names.add(l.text.trim().toLowerCase())) l,
+  ];
+}
+
+/// Иконка по адресу, если провайдер её не задал.
+IconData linkIcon(String url) {
+  final u = url.toLowerCase();
+  if (u.startsWith('mailto:')) return Lu.mail;
+  if (u.contains('t.me/') || u.startsWith('tg:')) return Lu.send;
+  return Lu.externalLink;
+}
+
 IconData buttonIcon(String? name) => switch (name?.toLowerCase()) {
   'chat' || 'support' => Lu.messageCircle,
   'send' || 'telegram' || 'channel' => Lu.send,

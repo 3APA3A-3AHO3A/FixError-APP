@@ -30,6 +30,9 @@ class ProviderPolicy {
     this.topupDays,
     this.topupText,
     this.topupUrl,
+    this.trafficLeft,
+    this.trafficText,
+    this.trafficUrl,
     this.news = const [],
     this.newsUrl,
   });
@@ -48,6 +51,16 @@ class ProviderPolicy {
 
   /// Куда ведёт кнопка пополнения (иначе fixerror-renew-url).
   final String? topupUrl;
+
+  /// Порог остатка трафика для окна «Заканчивается трафик»: «10%» или «5GB»,
+  /// «500MB» (fixerror-traffic-left). 0 — не показывать.
+  final String? trafficLeft;
+
+  /// Текст кнопки в окне про трафик, по умолчанию «Купить трафик».
+  final String? trafficText;
+
+  /// Куда ведёт кнопка про трафик (иначе fixerror-topup-url или renew-url).
+  final String? trafficUrl;
 
   /// Объявления прямо в заголовке (fixerror-news).
   final List<NewsItem> news;
@@ -168,6 +181,9 @@ class ProviderPolicy {
       topupDays: int.tryParse(h('fixerror-topup-days') ?? '')?.clamp(0, 365),
       topupText: h('fixerror-topup-text'),
       topupUrl: _url(h('fixerror-topup-url')),
+      trafficLeft: h('fixerror-traffic-left'),
+      trafficText: h('fixerror-traffic-text'),
+      trafficUrl: _url(h('fixerror-traffic-url')),
       news: NewsItem.parseList(h('fixerror-news')),
       newsUrl: _url(h('fixerror-news-url')),
     );
@@ -193,6 +209,9 @@ class ProviderPolicy {
     'topupDays': topupDays,
     'topupText': topupText,
     'topupUrl': topupUrl,
+    'trafficLeft': trafficLeft,
+    'trafficText': trafficText,
+    'trafficUrl': trafficUrl,
     'news': [for (final n in news) n.toJson()],
     'newsUrl': newsUrl,
   };
@@ -220,6 +239,9 @@ class ProviderPolicy {
     topupDays: (j['topupDays'] as num?)?.toInt(),
     topupText: j['topupText'] as String?,
     topupUrl: j['topupUrl'] as String?,
+    trafficLeft: j['trafficLeft'] as String?,
+    trafficText: j['trafficText'] as String?,
+    trafficUrl: j['trafficUrl'] as String?,
     news: [
       for (final n in (j['news'] as List? ?? const []))
         if (n is Map) ?NewsItem.fromJson(n),
@@ -301,4 +323,23 @@ List<Object?> decodeJsonList(String? raw) {
   } on FormatException {
     return const [];
   }
+}
+
+/// Порог остатка трафика в байтах: «10%» от [total] или «5GB», «500MB», «1.5 ГБ».
+/// null — порог не понят; 0 — окно выключено.
+int? trafficThreshold(String raw, int total) {
+  final v = raw.trim().toLowerCase().replaceAll(',', '.').replaceAll(' ', '');
+  final m = RegExp(r'^(\d+(?:\.\d+)?)(%|kb|mb|gb|tb|кб|мб|гб|тб)?$').firstMatch(v);
+  if (m == null) return null;
+  final n = double.parse(m.group(1)!);
+  final unit = m.group(2) ?? '%';
+  const k = 1024;
+  final mul = switch (unit) {
+    '%' => total / 100,
+    'kb' || 'кб' => k.toDouble(),
+    'mb' || 'мб' => (k * k).toDouble(),
+    'gb' || 'гб' => (k * k * k).toDouble(),
+    _ => (k * k * k * k).toDouble(),
+  };
+  return (n * mul).round();
 }

@@ -5,6 +5,7 @@ import '../subscription.dart';
 import 'controller.dart';
 import 'home_page.dart' show ProviderLogo;
 import 'icons.dart';
+import 'qr_scan.dart';
 import 'theme.dart';
 import 'tools_pages.dart';
 import 'widgets.dart';
@@ -124,7 +125,7 @@ class _PickRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.fx;
     final host = Uri.tryParse(url)?.host ?? url;
-    final name = info?.policy.brandName ?? info?.title ?? host;
+    final name = info?.title ?? info?.policy.brandName ?? host;
     return Tile(
       selected: active,
       onTap: onTap,
@@ -187,14 +188,28 @@ Future<void> addProfileSheet(BuildContext context, AppController app, {String? i
               style: Tx.body.copyWith(color: c.text),
               decoration: InputDecoration(
                 hintText: 'https://…',
-                suffixIcon: IconButton(
-                  tooltip: 'Вставить',
-                  icon: Icon(Lu.clipboardPaste, size: 18, color: c.text),
-                  onPressed: () async {
-                    final d = await Clipboard.getData(Clipboard.kTextPlain);
-                    final t = d?.text?.trim();
-                    if (t != null && t.isNotEmpty) ctl.text = t;
-                  },
+                suffixIcon: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (canScanQr)
+                      IconButton(
+                        tooltip: 'Сканировать QR-код',
+                        icon: Icon(Lu.qrCode, size: 18, color: c.text),
+                        onPressed: () async {
+                          final t = await scanQr(ctx);
+                          if (t != null && t.isNotEmpty) ctl.text = t;
+                        },
+                      ),
+                    IconButton(
+                      tooltip: 'Вставить',
+                      icon: Icon(Lu.clipboardPaste, size: 18, color: c.text),
+                      onPressed: () async {
+                        final d = await Clipboard.getData(Clipboard.kTextPlain);
+                        final t = d?.text?.trim();
+                        if (t != null && t.isNotEmpty) ctl.text = t;
+                      },
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -239,7 +254,7 @@ class ProfileCard extends StatelessWidget {
     final c = context.fx;
     final i = info;
     final host = Uri.tryParse(url)?.host ?? url;
-    final name = i?.policy.brandName ?? i?.title ?? host;
+    final name = i?.title ?? i?.policy.brandName ?? host;
     final exp = i?.expire;
     final left = exp == null ? null : (exp.difference(DateTime.now().toUtc()).inHours / 24).ceil();
     final canManage = app.can('profiles');

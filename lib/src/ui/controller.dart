@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:yaml/yaml.dart';
 
 import '../conn_tracker.dart';
 import '../core.dart';
@@ -10,9 +12,13 @@ import '../news.dart';
 import '../offline.dart';
 import '../policy.dart';
 import '../subscription.dart';
+import 'widgets.dart' show bytes, daysWord;
 
 /// Порт управления ядром на 127.0.0.1.
 const controllerPort = 19090;
+
+/// Порт управления ядром для пинга без VPN.
+const probePort = 19091;
 
 /// Служебный прокси приложения (только 127.0.0.1, с паролем): через него
 /// узнаём внешний IP так же, как его видят сайты.
@@ -141,7 +147,7 @@ class AppController extends ChangeNotifier {
       target.writeAsStringSync(
         jsonEncode({
           'url': p.url,
-          'title': policy.brandName ?? info?.title ?? '',
+          'title': info?.title ?? policy.brandName ?? '',
           'headers': requestHeaders(hwid: l.hwid, os: 'Android'),
         }),
       );
@@ -154,6 +160,19 @@ class AppController extends ChangeNotifier {
     } on Object {
       // фоновая проверка просто пропустит раз
     }
+  }
+
+  /// Раскрытые группы на вкладке «Серверы»: по умолчанию все свёрнуты,
+  /// выбор человека запоминается.
+  Set<String> get openGroups => {for (final g in (local?.prefs['openGroups'] as List? ?? const [])) '$g'};
+
+  void toggleGroup(String name) {
+    final l = local;
+    if (l == null) return;
+    final open = openGroups;
+    if (!open.remove(name)) open.add(name);
+    l.prefs = {...l.prefs, 'openGroups': open.toList()};
+    notifyListeners();
   }
 
   void setAutoConnect(bool v) {
@@ -308,10 +327,17 @@ class AppController extends ChangeNotifier {
     localProxyAuth: _proxyAuth,
     geoAutoUpdate: geoAuto,
     geoUpdateHours: geoHours,
+    exitProxy: policy.mainGroup,
   );
 
-  String _build(String body) =>
-      buildCoreConfig(body, controllerPort: controllerPort, secret: local!.secret, options: coreOptions);
+  /// То же в фоновом изоляте: разбор большой подписки (YAML) занимает сотни
+  /// миллисекунд, в основном потоке это заметные подвисания анимаций.
+  Future<String> _buildAsync(String body) {
+    final port = controllerPort;
+    final secret = local!.secret;
+    final options = coreOptions;
+    return _buildInIsolate(body, port, secret, options);
+  }
 
   /// Пересобрать конфиг ядра из сохранённой подписки (после смены настроек).
   Future<void> _rebuildConfig({bool reload = true}) async {
@@ -322,7 +348,7 @@ class AppController extends ChangeNotifier {
     if (!cached.existsSync()) return;
     try {
       final path = '${l.home}/config.yaml';
-      File(path).writeAsStringSync(_build(cached.readAsStringSync()));
+      File(path).writeAsStringSync(await _buildAsync(cached.readAsStringSync()));
       if (running && reload) {
         await api?.reload(path);
         await loadProxies();
@@ -353,31 +379,99 @@ class AppController extends ChangeNotifier {
 
   bool geoUpdating = false;
 
-  /// Скачать geo-файлы заново (нужен запущенный VPN: ядро качает само).
-  Future<void> updateGeo() async {
-    if (!running || geoUpdating) {
-      if (!running) _fail('Обновить geo-файлы можно при включённом VPN');
-      return;
+  /// Адреса geo-файлов: из geox-url подписки, иначе как у ядра по умолчанию.
+  Map<String, String> get _geoUrls {
+    const def = {
+      'GeoSite.dat': 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat',
+      'geoip.metadb': 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb',
+      'ASN.mmdb': 'https://github.com/xishang0128/geoip/releases/download/latest/GeoLite2-ASN.mmdb',
+      'Country.mmdb': 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb',
+    };
+    final out = Map<String, String>.of(def);
+    try {
+      final l = local;
+      final id = l?.activeId;
+      if (l == null || id == null) return out;
+      final doc = loadYaml(File(l.profileConfig(id)).readAsStringSync());
+      final g = doc is Map ? doc['geox-url'] : null;
+      if (g is Map) {
+        for (final (key, file) in const [
+          ('geosite', 'GeoSite.dat'),
+          ('geoip', 'geoip.metadb'),
+          ('asn', 'ASN.mmdb'),
+          ('mmdb', 'Country.mmdb'),
+        ]) {
+          final v = g[key];
+          if (v is String && v.startsWith('https://')) out[file] = v;
+        }
+      }
+    } on Object {
+      // нет конфига или он испорчен — адреса по умолчанию
     }
+    return out;
+  }
+
+  /// Скачать geo-файлы заново. С VPN — через служебный прокси ядра (как
+  /// остальной трафик), без VPN — напрямую. Возвращает текст для человека.
+  Future<String> updateGeo() async {
+    final home = local?.home;
+    if (home == null || geoUpdating) return 'Обновление уже идёт';
     geoUpdating = true;
     notifyListeners();
+    final c = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    if (running) {
+      c.findProxy = (_) => 'PROXY 127.0.0.1:$appProxyPort';
+      final auth = _proxyAuth.split(':');
+      c.addProxyCredentials('127.0.0.1', appProxyPort, '', HttpClientBasicCredentials(auth[0], auth[1]));
+    }
+    var ok = 0;
+    final failed = <String>[];
     try {
-      if (!(await api?.updateGeo() ?? false)) _fail('Не удалось обновить geo-файлы');
-    } on Exception catch (e) {
-      _fail('Не удалось обновить geo-файлы: $e');
+      for (final MapEntry(key: file, value: url) in _geoUrls.entries) {
+        final tmp = File('$home/$file.part');
+        try {
+          final req = await c.getUrl(Uri.parse(url));
+          final res = await req.close().timeout(const Duration(seconds: 30));
+          if (res.statusCode != 200) throw HttpException('HTTP ${res.statusCode}');
+          final sink = tmp.openWrite();
+          await res.pipe(sink).timeout(const Duration(minutes: 3));
+          if (tmp.lengthSync() < 1024) throw const FormatException('пустой файл');
+          tmp.renameSync('$home/$file');
+          ok++;
+        } on Object {
+          failed.add(file);
+          if (tmp.existsSync()) tmp.deleteSync();
+        }
+      }
+      if (ok > 0 && running) await _rebuildConfig();
     } finally {
+      c.close(force: true);
       geoUpdating = false;
       notifyListeners();
     }
+    if (failed.isEmpty) return 'Geo-файлы обновлены';
+    if (ok == 0) return 'Не удалось скачать geo-файлы. Проверьте интернет и попробуйте ещё раз';
+    return 'Обновлено $ok из ${ok + failed.length}, не скачались: ${failed.join(', ')}';
   }
 
   // ───────── Внешний IP ─────────
+
+  /// Сервер главной группы, для которого показан внешний IP.
+  String? _ipLeaf;
+
+  String? _mainLeaf() {
+    final g = mainGroup;
+    if (g == null) return null;
+    final path = resolvePath(proxies, g.name);
+    return path.isEmpty ? null : path.last;
+  }
 
   /// Узнать внешний адрес через служебный прокси ядра: сначала ipwho.is
   /// (страна и город), если не ответил — api.ipify.org (только адрес).
   Future<void> checkExitIp() async {
     if (!running || !showExitIp || exitIpLoading) return;
     exitIpLoading = true;
+    _ipLeaf = _mainLeaf();
     notifyListeners();
     final c = HttpClient()
       ..connectionTimeout = const Duration(seconds: 6)
@@ -398,17 +492,24 @@ class AppController extends ChangeNotifier {
     }
 
     try {
-      final who = await get('https://ipwho.is/?fields=ip,success,country,country_code,city');
-      if (who != null && who['success'] != false && who['ip'] is String) {
+      // Сразу после подключения ядро ещё выбирает сервер (fallback проверяет
+      // узлы), первый запрос может не пройти — несколько попыток с паузой.
+      for (var attempt = 0; attempt < 4 && running && exitIp == null; attempt++) {
+        if (attempt > 0) await Future<void>.delayed(Duration(seconds: 2 * attempt));
+        // Сначала IPv4: api.ipify.org отвечает только по IPv4. Иначе узел, который
+        // выходит в интернет через IPv6 (WARP), показывал бы IPv6-адрес.
+        final v4 = await get('https://api.ipify.org?format=json');
+        final ip = v4?['ip'] is String ? v4!['ip'] as String : null;
+        final who = await get('https://ipwho.is/${ip ?? ''}?lang=ru&fields=ip,success,country,country_code,city');
+        final ok = who != null && who['success'] != false && who['ip'] is String;
+        final shown = ip ?? (ok ? who['ip'] as String : null);
+        if (shown == null) continue;
         exitIp = (
-          ip: who['ip'] as String,
-          country: who['country'] as String?,
-          city: who['city'] as String?,
-          code: (who['country_code'] as String?)?.toLowerCase(),
+          ip: shown,
+          country: ok ? who['country'] as String? : null,
+          city: ok ? who['city'] as String? : null,
+          code: ok ? (who['country_code'] as String?)?.toLowerCase() : null,
         );
-      } else {
-        final ipify = await get('https://api.ipify.org?format=json');
-        exitIp = ipify?['ip'] is String ? (ip: ipify!['ip'] as String, country: null, city: null, code: null) : null;
       }
     } finally {
       c.close(force: true);
@@ -483,26 +584,59 @@ class AppController extends ChangeNotifier {
     return exp == null ? null : (exp.difference(DateTime.now().toUtc()).inHours / 24).ceil();
   }
 
-  /// Временная кнопка «Пополнить баланс»: за fixerror-topup-days до конца.
-  ({String text, String url})? get topup {
+  /// Окно «скоро закончится»: подписка (fixerror-topup-days, по умолчанию 3 дня)
+  /// или трафик (fixerror-traffic-left, по умолчанию 10 %). Пороги задаёт провайдер,
+  /// 0 выключает. Без ссылки на оплату окна нет.
+  ({String title, String text, String button, String url, bool traffic})? get renewAlert {
     final p = policy;
-    final days = p.topupDays;
+    final i = info;
+    final payUrl = p.topupUrl ?? p.renewUrl;
     final left = daysLeft;
-    final url = p.topupUrl ?? p.renewUrl;
-    if (days == null || left == null || url == null || left > days) return null;
-    return (text: p.topupText ?? 'Пополнить баланс', url: url);
+    final days = p.topupDays ?? 3;
+    final byDays = payUrl != null && left != null && days > 0 && left <= days;
+    final total = i?.total ?? 0;
+    final rest = total > 0 ? (total - (i?.used ?? 0)).clamp(0, total) : null;
+    final thr = total > 0 ? trafficThreshold(p.trafficLeft ?? '10%', total) : null;
+    final trafficUrl = p.trafficUrl ?? payUrl;
+    final byTraffic = trafficUrl != null && rest != null && thr != null && thr > 0 && rest <= thr;
+    ({String title, String text, String button, String url, bool traffic}) daysAlert() => (
+      title: left! <= 0 ? 'Подписка закончилась' : 'Подписка скоро закончится',
+      text: left <= 0 ? 'Продлите её, чтобы VPN снова работал.' : 'Осталось ${daysWord(left)}.',
+      button: p.topupText ?? 'Пополнить баланс',
+      url: payUrl!,
+      traffic: false,
+    );
+    ({String title, String text, String button, String url, bool traffic}) trafficAlert() => (
+      title: rest! <= 0 ? 'Трафик закончился' : 'Заканчивается трафик',
+      text: 'Осталось ${bytes(rest)} из ${bytes(total)}.',
+      button: p.trafficText ?? 'Купить трафик',
+      url: trafficUrl!,
+      traffic: true,
+    );
+    if (byDays && left <= 0) return daysAlert();
+    if (byTraffic && rest <= 0) return trafficAlert();
+    if (byDays) return daysAlert();
+    if (byTraffic) return trafficAlert();
+    return null;
   }
+
+  /// Запуск запрошен, а служба ещё не отчиталась: без этого между «Подключение»
+  /// и «Подключено» на секунду мелькало «Не подключено».
+  DateTime? _startAsked;
+
+  bool get _awaitingStart =>
+      _startAsked != null && DateTime.now().difference(_startAsked!) < const Duration(seconds: 20);
 
   /// off, connecting, on
   String get power {
     if (running) return 'on';
-    if (busy || state == 'starting') return 'connecting';
+    if (busy || state == 'starting' || _awaitingStart) return 'connecting';
     return 'off';
   }
 
   Future<void> init() async {
     final p = await CoreChannel.paths();
-    local = LocalState(p.home);
+    local = LocalState(p.home, deviceId: p.device);
     logPath = p.log;
     final saved = local!.subscriptionInfo; // заодно переносит старую подписку в профили
     if (saved != null) info = SubscriptionInfo.fromJson(saved);
@@ -521,6 +655,7 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     _timer?.cancel();
+    unawaited(_stopProbe());
     _trafficSub?.cancel();
     _errors.close();
     _links.close();
@@ -528,16 +663,24 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> _poll() async {
+    final tick = _tick++;
     final s = await CoreChannel.status();
     final wasRunning = running;
+    // Начало заново считается от «сколько работает» на каждом опросе и
+    // дрожит на миллисекунды: перемену видим только при сдвиге больше 2 с.
+    final moved =
+        (s.since == null) != (since == null) ||
+        (s.since != null && since != null && s.since!.difference(since!).abs() > const Duration(seconds: 2));
+    final changed = s.state != state || moved;
     state = s.state;
-    since = s.since;
+    if (moved) since = s.since;
+    if (state == 'running' || state == 'starting' || state.startsWith('error')) _startAsked = null;
     if (running) {
       if (!wasRunning) {
         proxies = const {};
         pings.clear();
         unawaited(_applySelections().then((_) => checkExitIp()));
-      } else if (proxies.isEmpty || _tick++ % 10 == 0) {
+      } else if (proxies.isEmpty || tick % 10 == 0) {
         loadProxies();
       }
       if (_trafficSub == null) _watchTraffic();
@@ -552,8 +695,10 @@ class AppController extends ChangeNotifier {
       exitIp = null;
     }
     if (s.state.startsWith('error')) _fail(s.state.substring(6).trim());
-    if (_tick % 60 == 0) _autoUpdate();
-    notifyListeners();
+    // Первая проверка сразу после запуска, дальше раз в минуту (и без VPN тоже).
+    if (tick % 60 == 0) _autoUpdate();
+    // Без VPN и без перемен не перестраиваем весь интерфейс каждую секунду.
+    if (running || changed || wasRunning || _awaitingStart) notifyListeners();
   }
 
   /// Подписка из ссылки: fixerror://install-config?url=… (и clash://, clashmeta://),
@@ -589,7 +734,10 @@ class AppController extends ChangeNotifier {
     final hours = updateHours;
     if (hours <= 0) return;
     final at = i.updatedAt;
-    if (at != null && DateTime.now().difference(at) < Duration(hours: hours)) return;
+    // Окно «скоро закончится» по старым данным могло бы висеть зря (подписку
+    // уже продлили): тогда сверяемся с провайдером чаще, раз в 15 минут.
+    final every = renewAlert != null ? const Duration(minutes: 15) : Duration(hours: hours);
+    if (at != null && DateTime.now().difference(at) < every) return;
     refresh(quiet: true);
   }
 
@@ -641,7 +789,7 @@ class AppController extends ChangeNotifier {
     final l = local!;
     final sub = await fetchSubscription(Uri.parse(p.url), hwid: l.hwid, os: 'Android');
     // Проверяем, что конфиг собирается, до того как сохранить.
-    final config = _build(sub.body);
+    final config = await _buildAsync(sub.body);
     File(l.profileConfig(p.id)).writeAsStringSync(sub.body);
     l.setProfileInfo(p.id, sub.info.toJson());
     if (!running && p.id == l.activeId) _loadOffline();
@@ -714,7 +862,7 @@ class AppController extends ChangeNotifier {
     if (cached.existsSync() && running) {
       try {
         final path = '${l.home}/config.yaml';
-        File(path).writeAsStringSync(_build(cached.readAsStringSync()));
+        File(path).writeAsStringSync(await _buildAsync(cached.readAsStringSync()));
         _applySplit();
         await api?.reload(path);
         await loadProxies();
@@ -723,6 +871,23 @@ class AppController extends ChangeNotifier {
       }
     }
     await refresh();
+  }
+
+  /// Вставили ссылку (поле, буфер, ссылка fixerror://): подписка добавляется
+  /// и скачивается. Подключение только по кнопке или если провайдер включил
+  /// fixerror-auto-connect.
+  Future<bool> importSubscription(String url) async {
+    if (busy) return false;
+    busy = true;
+    notifyListeners();
+    try {
+      final ok = await addProfile(url);
+      if (ok && !running && state != 'starting' && autoConnect) unawaited(connect());
+      return ok;
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
   }
 
   /// Добавить подписку. Новая становится активной.
@@ -780,9 +945,33 @@ class AppController extends ChangeNotifier {
   Future<void> loadProxies() async {
     try {
       proxies = await api!.proxies();
+      _rememberAuto();
+      // «Авто» сменило сервер — внешний IP прежнего уже неверен.
+      final leaf = _mainLeaf();
+      if (showExitIp && _ipLeaf != null && leaf != null && leaf != _ipLeaf && !exitIpLoading) {
+        exitIp = null;
+        unawaited(checkExitIp());
+      }
       notifyListeners();
     } on Exception {
       // ядро ещё запускается
+    }
+  }
+
+  static const _autoTypes = {'URLTest', 'Fallback', 'LoadBalance'};
+
+  void _rememberAuto() {
+    final l = local;
+    final id = l?.activeId;
+    if (l == null || id == null) return;
+    final m = <String, String>{
+      for (final p in proxies.values)
+        if (_autoTypes.contains(p.type) && p.now != null && p.now!.isNotEmpty) p.name: p.now!,
+    };
+    try {
+      Selections(l.home).saveLast(id, m);
+    } on Object {
+      // не удалось сохранить — после отключения покажем первый сервер группы
     }
   }
 
@@ -831,6 +1020,8 @@ class AppController extends ChangeNotifier {
         _fail('Без разрешения на VPN подключиться нельзя');
         return;
       }
+      await _stopProbe();
+      _startAsked = DateTime.now();
       await CoreChannel.start();
     } on Exception catch (e) {
       _fail('$e');
@@ -842,7 +1033,8 @@ class AppController extends ChangeNotifier {
 
   Future<void> toggle() async {
     if (busy) return;
-    if (running || state == 'starting') {
+    if (running || state == 'starting' || _awaitingStart) {
+      _startAsked = null;
       await CoreChannel.stop();
     } else {
       await connect();
@@ -855,7 +1047,7 @@ class AppController extends ChangeNotifier {
     final l = local;
     if (l == null) return;
     if (!hasSubscription) {
-      await connect(u);
+      await importSubscription(u);
       return;
     }
     if (!can('subscription') && u != subscriptionUrl) {
@@ -888,20 +1080,45 @@ class AppController extends ChangeNotifier {
   }
 
   /// Группы и серверы из сохранённого конфига активной подписки (VPN выключен).
+  int _offlineGen = 0;
+
+  @visibleForTesting
+  void reloadOfflineForTest() => _loadOffline();
+
   void _loadOffline() {
     final l = local;
     final id = l?.activeId;
-    _offline = null;
-    proxies = const {};
-    if (l == null || id == null) return;
-    try {
-      final f = File(l.profileConfig(id));
-      if (!f.existsSync()) return;
-      _offline = OfflineConfig.parse(f.readAsStringSync(), selected: Selections(l.home).read(id));
-      proxies = _offline!.proxies;
-    } on Object {
-      // повреждённый конфиг: серверы появятся после обновления подписки
+    final gen = ++_offlineGen;
+    if (l == null || id == null) {
+      _offline = null;
+      proxies = const {};
+      return;
     }
+    final f = File(l.profileConfig(id));
+    if (!f.existsSync()) {
+      _offline = null;
+      proxies = const {};
+      return;
+    }
+    // Разбор в фоновом изоляте, чтобы не подвисал интерфейс.
+    unawaited(() async {
+      try {
+        final text = f.readAsStringSync();
+        final sel = Selections(l.home);
+        final selected = sel.read(id);
+        final last = sel.readLast(id);
+        final o = await _parseOfflineInIsolate(text, selected, last);
+        if (gen != _offlineGen || running) return;
+        _offline = o;
+        proxies = o.proxies;
+      } on Object {
+        if (gen != _offlineGen || running) return;
+        // повреждённый конфиг: серверы появятся после обновления подписки
+        _offline = null;
+        proxies = const {};
+      }
+      notifyListeners();
+    }());
   }
 
   /// После запуска ядра: выбрать серверы, отмеченные до подключения.
@@ -966,34 +1183,120 @@ class AppController extends ChangeNotifier {
         return null;
       }
     }
+    // Без VPN — тем же замером через отдельное ядро без TUN (так делают и
+    // клиенты на mihomo с встроенным ядром). У группы меряем выбранный в ней
+    // сервер: в этом ядре выбор групп по умолчанию.
     final path = resolvePath(proxies, name);
-    final e = _offline?.endpoints[path.isEmpty ? name : path.last];
+    final leaf = path.isEmpty ? name : path.last;
+    final probe = await _probeApi();
+    if (probe != null) {
+      // Только что поднятое ядро ещё разрешает адреса серверов: первые замеры
+      // теряются, поэтому в первые 15 секунд неудачный замер повторяем.
+      for (var attempt = 0; attempt < 2; attempt++) {
+        try {
+          final d = await probe.delay(leaf);
+          if (d != null && d > 0) return d;
+        } on Exception {
+          // ниже — повтор или «нет ответа»
+        }
+        final at = _probeAt;
+        if (at == null || DateTime.now().difference(at) > const Duration(seconds: 15)) break;
+      }
+      return null;
+    }
+    // Ядро не запустилось: хотя бы время TCP-соединения с сервером.
+    final e = _offline?.endpoints[leaf];
     if (e == null) return null;
     return OfflineConfig.tcpPing(e.host, e.port);
   }
 
-  /// Перемерить пинг всех вариантов группы.
-  Future<void> pingGroup(String group) async {
-    final g = proxies[group];
-    if (g == null || g.all.isEmpty) return;
-    if (!running) {
-      await Future.wait([for (final m in g.all) ping(m)]);
-      return;
-    }
-    pinging.addAll(g.all);
-    notifyListeners();
+  CoreApi? _probe;
+  DateTime? _probeAt;
+  Future<CoreApi?>? _probeStarting;
+  Timer? _probeIdle;
+
+  /// Ядро для пинга без VPN: запускается при первом замере, гаснет через
+  /// полторы минуты без замеров и при включении VPN.
+  Future<CoreApi?> _probeApi() async {
+    _probeIdle?.cancel();
+    _probeIdle = Timer(const Duration(seconds: 90), () => unawaited(_stopProbe()));
+    final ready = _probe;
+    if (ready != null && await ready.version() != null) return ready;
+    _probe = null;
+    return _probeStarting ??= _startProbe().whenComplete(() => _probeStarting = null);
+  }
+
+  Future<CoreApi?> _startProbe() async {
+    final l = local;
+    final id = l?.activeId;
+    if (l == null || id == null) return null;
+    final cached = File(l.profileConfig(id));
+    if (!cached.existsSync()) return null;
     try {
-      final d = await api!.groupDelay(group);
-      for (final m in g.all) {
-        final v = d[m];
-        pings[m] = v == null || v <= 0 ? null : v;
+      final dir = '${l.home}/probe';
+      Directory(dir).createSync(recursive: true);
+      final config = await _probeConfigInIsolate(await _buildAsync(cached.readAsStringSync()), probePort);
+      File('$dir/config.yaml').writeAsStringSync(config);
+      await CoreChannel.probeStop();
+      if (await CoreChannel.probeStart(dir, '$dir/config.yaml') <= 0) return null;
+      final a = CoreApi(probePort, l.secret, testUrl: testUrl, timeoutMs: testTimeout * 1000);
+      for (var i = 0; i < 60; i++) {
+        if (running) break;
+        if (await a.version() != null) {
+          _probeAt = DateTime.now();
+          return _probe = a;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 250));
       }
-    } on Exception {
-      // оставим прежние значения
-    } finally {
-      pinging.removeAll(g.all);
-      notifyListeners();
+    } on Object {
+      // ниже — остановка и запасной замер
     }
+    await _stopProbe();
+    return null;
+  }
+
+  Future<void> _stopProbe() async {
+    _probeIdle?.cancel();
+    _probeIdle = null;
+    _probe = null;
+    try {
+      await CoreChannel.probeStop();
+    } on Object {
+      // платформа без ядра для пинга (тесты)
+    }
+  }
+
+  /// Перемерить пинг всех вариантов группы. Тем же замером, что и один
+  /// сервер, и не больше четырёх одновременно. Раньше с VPN группа мерилась одним
+  /// запросом ядра (/group/…/delay): он проверяет все серверы разом, десятки
+  /// TLS-рукопожатий одновременно, и пинг выходил в разы больше, чем при
+  /// замере одного сервера (200–300 мс против 10–20).
+  Future<void> pingGroup(String group) => pingAll([group]);
+
+  /// Пинг всех вариантов нескольких групп: общий сервер меряется один раз.
+  Future<void> pingAll(Iterable<String> groups) async {
+    final todo = <String>{
+      for (final group in groups)
+        for (final m in proxies[group]?.all ?? const <String>[])
+          if (!pinging.contains(m)) m,
+    }.toList();
+    if (todo.isEmpty) return;
+    pinging.addAll(todo);
+    notifyListeners();
+    var next = 0;
+    Future<void> worker() async {
+      while (next < todo.length) {
+        final m = todo[next++];
+        try {
+          pings[m] = await _measure(m);
+        } finally {
+          pinging.remove(m);
+          notifyListeners();
+        }
+      }
+    }
+
+    await Future.wait([for (var i = 0; i < 4; i++) worker()]);
   }
 
   /// Главная группа выбора сервера: первая видимая в шаблоне.
@@ -1004,3 +1307,13 @@ class AppController extends ChangeNotifier {
     return g.isEmpty ? null : g.first;
   }
 }
+
+Future<String> _probeConfigInIsolate(String built, int port) => Isolate.run(() => probeCoreConfig(built, port));
+
+// Верхнего уровня, а не внутри методов контроллера: замыкание для Isolate.run
+// не должно захватывать контроллер (его нельзя передать в другой изолят).
+Future<String> _buildInIsolate(String body, int port, String secret, CoreOptions options) =>
+    Isolate.run(() => buildCoreConfig(body, controllerPort: port, secret: secret, options: options));
+
+Future<OfflineConfig> _parseOfflineInIsolate(String text, Map<String, String> selected, Map<String, String> last) =>
+    Isolate.run(() => OfflineConfig.parse(text, selected: selected, last: last));

@@ -54,6 +54,8 @@ class FixVpnService : VpnService() {
     }
 
     private fun startVpn() {
+        // Ядро для пинга без VPN больше не нужно: дальше меряет основное.
+        Probe.stop()
         goForeground()
         if (corePid != 0) return
         stopping = false
@@ -95,7 +97,8 @@ class FixVpnService : VpnService() {
             return fail("запуск ядра: ${e.message}")
         }
         corePid = pid
-        since = System.currentTimeMillis()
+        // Монотонные часы: перевод времени на телефоне не сбивает таймер подключения.
+        since = android.os.SystemClock.elapsedRealtime()
         state = "running"
         VpnTile.refresh(this)
         Log.i(TAG, "core started, pid $pid")

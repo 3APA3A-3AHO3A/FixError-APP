@@ -9,6 +9,7 @@ import '../core.dart';
 import '../news.dart';
 import 'controller.dart';
 import 'icons.dart';
+import 'qr_scan.dart';
 import 'profiles_page.dart';
 import 'servers.dart';
 import 'settings_page.dart';
@@ -89,11 +90,7 @@ class _HomePageState extends State<HomePage> {
       },
     );
     if (ok != true) return;
-    if (app.running) {
-      await app.addProfile(url);
-    } else {
-      await app.connect(url);
-    }
+    await app.importSubscription(url);
   }
 
   @override
@@ -144,16 +141,20 @@ class _HomePageState extends State<HomePage> {
             Positioned.fill(
               child: IgnorePointer(
                 ignoring: i != _tab,
-                child: TickerMode(
-                  enabled: i == _tab,
-                  child: AnimatedOpacity(
-                    opacity: i == _tab ? 1 : 0,
-                    duration: i == _tab ? Dur.base : Dur.fast,
+                // Анимация проявления снаружи TickerMode: иначе у уходящей вкладки
+                // она замирает на полпути и вкладка остаётся видна под новой.
+                // Смена «через затухание»: уходящая гаснет за 120 мс, новая проявляется
+                // только после этого, поэтому две вкладки никогда не видны одновременно.
+                child: AnimatedOpacity(
+                  opacity: i == _tab ? 1 : 0,
+                  duration: i == _tab ? const Duration(milliseconds: 320) : Dur.press,
+                  curve: i == _tab ? const Interval(0.4, 1, curve: Curves.easeOutCubic) : Curves.easeIn,
+                  child: AnimatedSlide(
+                    offset: i == _tab ? Offset.zero : const Offset(0, 0.015),
+                    duration: Dur.base,
                     curve: Dur.out,
-                    child: AnimatedSlide(
-                      offset: i == _tab ? Offset.zero : const Offset(0, 0.015),
-                      duration: Dur.base,
-                      curve: Dur.out,
+                    child: TickerMode(
+                      enabled: i == _tab,
                       child: SafeArea(bottom: false, child: pages[i]),
                     ),
                   ),
@@ -188,10 +189,18 @@ class _HomePageState extends State<HomePage> {
                 AnimatedSize(
                   duration: Dur.base,
                   curve: Dur.out,
-                  child: _tab == 0
+                  // На Главной и на Серверах: выбрал сервер — сразу подключился.
+                  child: _tab == 0 || (withServers && _tab == 1)
                       ? Padding(
                           padding: const EdgeInsets.only(bottom: Sp.md),
-                          child: ConnectButton(app: app),
+                          // Проявляется вместе с Главной, а не поверх уходящей вкладки.
+                          child: TweenAnimationBuilder<double>(
+                            tween: Tween(begin: 0, end: 1),
+                            duration: const Duration(milliseconds: 320),
+                            curve: const Interval(0.4, 1, curve: Curves.easeOutCubic),
+                            builder: (_, v, child) => Opacity(opacity: v, child: child),
+                            child: ConnectButton(app: app),
+                          ),
                         )
                       : const SizedBox(width: double.infinity),
                 ),
@@ -242,7 +251,10 @@ class NavBar extends StatelessWidget {
                 top: 0,
                 bottom: 0,
                 child: Container(
-                  decoration: BoxDecoration(color: c.raised, borderRadius: BorderRadius.circular(Rad.pill)),
+                  decoration: BoxDecoration(
+                    color: c.accent.withValues(alpha: c.dark ? 0.14 : 0.12),
+                    borderRadius: BorderRadius.circular(Rad.pill),
+                  ),
                 ),
               ),
               Positioned.fill(
@@ -260,13 +272,13 @@ class NavBar extends StatelessWidget {
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(items[i].$1, size: 19, color: i == index ? c.text : c.muted),
+                                Icon(items[i].$1, size: 19, color: i == index ? c.accent : c.muted),
                                 const SizedBox(width: Sp.sm),
                                 Flexible(
                                   child: AnimatedDefaultTextStyle(
                                     duration: Dur.fast,
                                     style: Tx.sub.copyWith(
-                                      color: i == index ? c.text : c.muted,
+                                      color: i == index ? c.accent : c.muted,
                                       fontWeight: i == index ? FontWeight.w600 : FontWeight.w500,
                                     ),
                                     child: Text(items[i].$2, maxLines: 1, overflow: TextOverflow.fade, softWrap: false),
@@ -370,6 +382,13 @@ class HomeTab extends StatelessWidget {
           enabled: anim,
           child: ProviderPanel(app: app),
         ),
+        if (app.renewAlert != null) ...[
+          const SizedBox(height: Sp.md),
+          Appear(
+            enabled: anim,
+            child: RenewCard(app: app),
+          ),
+        ],
         const SizedBox(height: Sp.md),
         Appear(
           index: 1,
@@ -407,7 +426,9 @@ class _TopBar extends StatelessWidget {
   String _timer() {
     final s = app.since;
     if (s == null) return '';
-    final d = DateTime.now().difference(s);
+    // Часы телефона могут перевести назад (синхронизация времени): не уходим в минус.
+    var d = DateTime.now().difference(s);
+    if (d.isNegative) d = Duration.zero;
     String two(int n) => n.toString().padLeft(2, '0');
     return ' · ${two(d.inHours)}:${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)}';
   }
@@ -425,32 +446,44 @@ class _TopBar extends StatelessWidget {
       height: 48,
       child: Row(
         children: [
-          AnimatedContainer(
-            duration: Dur.base,
-            height: 36,
-            padding: const EdgeInsets.fromLTRB(Sp.xs, 0, Sp.md + 2, 0),
-            decoration: BoxDecoration(
-              color: c.surface,
-              borderRadius: BorderRadius.circular(Rad.pill),
-              boxShadow: c.cardShadow,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Pulse(color: color, active: p != 'off', size: 7),
-                const SizedBox(width: 2),
-                AnimatedSwitcher(
-                  duration: Dur.fast,
-                  child: Text(
-                    text,
-                    key: ValueKey(p),
-                    style: Tx.num.copyWith(color: p == 'off' ? c.muted : c.text, fontWeight: FontWeight.w500),
-                  ),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: AnimatedContainer(
+                duration: Dur.base,
+                height: 36,
+                padding: const EdgeInsets.fromLTRB(Sp.xs, 0, Sp.md + 2, 0),
+                decoration: BoxDecoration(
+                  color: c.surface,
+                  borderRadius: BorderRadius.circular(Rad.pill),
+                  boxShadow: c.cardShadow,
                 ),
-              ],
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Пульсирует только во время подключения: постоянная анимация
+                    // заставляла перерисовывать экран 60 раз в секунду и тратила батарею.
+                    RepaintBoundary(
+                      child: Pulse(color: color, active: p == 'connecting', size: 7),
+                    ),
+                    const SizedBox(width: 2),
+                    Flexible(
+                      child: AnimatedSwitcher(
+                        duration: Dur.fast,
+                        child: Text(
+                          text,
+                          key: ValueKey(p),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Tx.num.copyWith(color: p == 'off' ? c.muted : c.text, fontWeight: FontWeight.w500),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
-          const Spacer(),
           if (hasNews)
             CircleBtn(icon: Lu.bell, tooltip: 'Объявления', dot: unread > 0, onTap: () => showNews(context, app)),
           if (app.shows('profiles') && app.can('profiles'))
@@ -507,30 +540,70 @@ class ProviderPanel extends StatelessWidget {
   const ProviderPanel({super.key, required this.app});
   final AppController app;
 
+  /// Сколько кнопок помещается в ряд вместе с «Ещё»: больше трёх ссылок — две и «Ещё».
+  static const _visible = 3;
+
+  /// Кнопки провайдера: главная (пополнить или продлить) выделена, одна ссылка —
+  /// одна кнопка, лишнее уходит в «Ещё».
+  static List<Widget> _chips(BuildContext context, AppController app) {
+    final info = app.info;
+    final p = app.policy;
+    final alert = app.renewAlert;
+    final all = <ProviderLink>[
+      if (info?.webPage != null) ProviderLink('Кабинет', info!.webPage!, Lu.circleUserRound),
+      if (info?.supportUrl != null) ProviderLink('Поддержка', info!.supportUrl!, Lu.headphones),
+      for (final b in p.buttons) ProviderLink(b.text, b.url, b.icon == null ? linkIcon(b.url) : buttonIcon(b.icon)),
+    ];
+    // Ссылка оплаты уже есть в окне «скоро закончится» — второй такой кнопки не нужно.
+    final links = dedupeLinks([if (alert != null) ProviderLink(alert.button, alert.url, Lu.wallet), ...all])
+        .skip(alert != null ? 1 : 0)
+        .toList();
+    final shown = links.length <= _visible ? links : links.take(_visible - 1).toList();
+    final rest = links.skip(shown.length).toList();
+    return [
+      for (final l in shown) ChipBtn(l.text, icon: l.icon, primary: l.primary, onTap: () => openUrl(l.url)),
+      if (rest.isNotEmpty) ChipBtn('Ещё', icon: Lu.ellipsis, onTap: () => _more(context, rest)),
+    ];
+  }
+
+  static Future<void> _more(BuildContext context, List<ProviderLink> links) => showModalBottomSheet<void>(
+    context: context,
+    useSafeArea: true,
+    builder: (ctx) => Padding(
+      padding: const EdgeInsets.fromLTRB(Sp.lg, 0, Sp.lg, Sp.xl),
+      child: Group(
+        children: [
+          for (final l in links)
+            Row2(
+              l.text,
+              icon: l.icon,
+              onTap: () {
+                Navigator.pop(ctx);
+                openUrl(l.url);
+              },
+            ),
+        ],
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final c = context.fx;
     final info = app.info;
     final p = app.policy;
-    final name = p.brandName ?? info?.title ?? 'Подписка';
+    // Заголовок — profile-title подписки целиком, как в FlClashX и Happ: это и
+    // есть название сервиса. brand-name/servicename — только запасной вариант.
+    final name = info?.title ?? p.brandName ?? 'Подписка';
     final left = app.daysLeft;
     final total = info?.total ?? 0;
     final used = info?.used ?? 0;
     final share = total > 0 ? used / total : 0.0;
     final announce = (info?.announce?.trim().isNotEmpty ?? false) ? info!.announce!.trim() : p.description;
-    final topup = app.topup;
     final profiles = app.profiles;
     final active = profiles.indexWhere((e) => e.id == app.activeProfileId);
-    final daysColor = left == null ? c.muted : (left <= 3 ? c.bad : (left <= 7 ? c.warn : c.muted));
-    final plan = p.brandName != null && info?.title != null && info!.title != p.brandName ? info.title! : null;
-    final chips = <Widget>[
-      if (topup != null) ChipBtn(topup.text, icon: Lu.wallet, primary: true, onTap: () => openUrl(topup.url)),
-      if (info?.webPage != null) ChipBtn('Кабинет', icon: Lu.userRound, onTap: () => openUrl(info!.webPage!)),
-      if (info?.supportUrl != null) ChipBtn('Поддержка', icon: Lu.send, onTap: () => openUrl(info!.supportUrl!)),
-      if (topup == null && p.renewUrl != null && left != null && left <= 7)
-        ChipBtn('Продлить', icon: Lu.creditCard, onTap: () => openUrl(p.renewUrl!)),
-      for (final b in p.buttons) ChipBtn(b.text, icon: buttonIcon(b.icon), onTap: () => openUrl(b.url)),
-    ];
+    final daysColor = c.muted;
+    final chips = _chips(context, app);
     final meta = [
       if (info?.expire != null) 'до ${dateRu(info!.expire!.toLocal()).substring(0, 5)}',
       if (info?.updatedAt != null) ago(info!.updatedAt),
@@ -557,7 +630,6 @@ class ProviderPanel extends StatelessWidget {
                     Text.rich(
                       TextSpan(
                         children: [
-                          if (plan != null) TextSpan(text: '$plan · '),
                           TextSpan(
                             text: left == null
                                 ? 'бессрочно'
@@ -739,9 +811,8 @@ class LocationCard extends StatelessWidget {
       cc = countryCode(leaf) ?? countryCode(choice);
       final proto = node == null ? '' : _proto(node.type);
       if (app.running && ip != null) {
-        if (ip.country != null) title = [ip.country!, if (ip.city != null) ip.city!].join(', ');
-        cc = ip.code ?? cc;
-        sub = ['IP ${ip.ip}', if (proto.isNotEmpty) proto].join(' · ');
+        // Название сервера остаётся заголовком, внешний адрес и его страна — строкой ниже.
+        sub = ['IP ${ip.ip}', if (ip.country != null) ip.country!].join(' · ');
       } else {
         sub = [g.name, if (proto.isNotEmpty) proto].join(' · ');
       }
@@ -795,14 +866,6 @@ class LocationCard extends StatelessWidget {
                                   style: Tx.num.copyWith(color: c.muted, fontWeight: FontWeight.w400),
                                 ),
                               ),
-                              if (app.exitIpLoading) ...[
-                                const SizedBox(width: 6),
-                                SizedBox(
-                                  width: 10,
-                                  height: 10,
-                                  child: CircularProgressIndicator(strokeWidth: 1.2, color: c.muted),
-                                ),
-                              ],
                             ],
                           ),
                         ],
@@ -816,46 +879,54 @@ class LocationCard extends StatelessWidget {
               ),
             ),
           ),
-          AnimatedSize(
-            duration: Dur.slow,
-            curve: Dur.out,
-            alignment: Alignment.topCenter,
-            child: running
-                ? Column(
-                    children: [
-                      Divider(height: 1, color: c.line),
-                      IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: _SpeedPane(
-                                label: 'Загрузка',
-                                icon: Lu.arrowDown,
-                                value: app.speed.down,
-                                total: app.sessionDown,
-                                history: app.downHistory,
-                                color: c.chartDown,
-                                left: true,
-                              ),
+          // Раскрытие графиков зависит только от «подключено». AnimatedSize здесь
+          // перезапускал анимацию на каждом обновлении скорости (раз в секунду)
+          // и держал экран в постоянной перерисовке.
+          ClipRect(
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(end: running ? 1 : 0),
+              duration: Dur.slow,
+              curve: Dur.out,
+              builder: (context, v, child) => v == 0
+                  ? const SizedBox(width: double.infinity)
+                  : Align(alignment: Alignment.topCenter, heightFactor: v, child: child),
+              child: RepaintBoundary(
+                child: Column(
+                  children: [
+                    Divider(height: 1, color: c.line),
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            child: _SpeedPane(
+                              label: 'Загрузка',
+                              icon: Lu.arrowDown,
+                              value: app.speed.down,
+                              total: app.sessionDown,
+                              history: app.downHistory,
+                              color: c.chartDown,
+                              left: true,
                             ),
-                            VerticalDivider(width: 1, color: c.line),
-                            Expanded(
-                              child: _SpeedPane(
-                                label: 'Отдача',
-                                icon: Lu.arrowUp,
-                                value: app.speed.up,
-                                total: app.sessionUp,
-                                history: app.upHistory,
-                                color: c.chartUp,
-                              ),
+                          ),
+                          VerticalDivider(width: 1, color: c.line),
+                          Expanded(
+                            child: _SpeedPane(
+                              label: 'Отдача',
+                              icon: Lu.arrowUp,
+                              value: app.speed.up,
+                              total: app.sessionUp,
+                              history: app.upHistory,
+                              color: c.chartUp,
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                    ],
-                  )
-                : const SizedBox(width: double.infinity),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ],
       ),
@@ -1098,12 +1169,19 @@ class _OnboardingPageState extends State<OnboardingPage> {
     super.dispose();
   }
 
+  Future<void> _scan() async {
+    final text = await scanQr(context);
+    if (text == null || !mounted) return;
+    setState(() => _url.text = text);
+    await widget.app.importSubscription(text);
+  }
+
   Future<void> _paste() async {
     final d = await Clipboard.getData(Clipboard.kTextPlain);
     final text = d?.text?.trim();
     if (text == null || text.isEmpty) return;
     setState(() => _url.text = text);
-    await widget.app.connect(text);
+    await widget.app.importSubscription(text);
   }
 
   @override
@@ -1163,6 +1241,21 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   onTap: _paste,
                 ),
               ),
+              if (canScanQr) ...[
+                const SizedBox(height: Sp.sm),
+                Appear(
+                  index: 3,
+                  enabled: anim,
+                  child: Btn(
+                    'Сканировать QR-код',
+                    icon: Lu.qrCode,
+                    kind: BtnKind.tonal,
+                    height: 52,
+                    expand: true,
+                    onTap: busy ? null : _scan,
+                  ),
+                ),
+              ],
               const SizedBox(height: Sp.md),
               Appear(
                 index: 4,
@@ -1171,7 +1264,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   controller: _url,
                   keyboardType: TextInputType.url,
                   textInputAction: TextInputAction.go,
-                  onSubmitted: (v) => widget.app.connect(v),
+                  onSubmitted: (v) => widget.app.importSubscription(v),
                   style: Tx.body.copyWith(color: c.text),
                   decoration: InputDecoration(
                     hintText: 'или вставьте ссылку https://…',
@@ -1179,7 +1272,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     suffixIcon: IconButton(
                       tooltip: 'Подключить',
                       icon: Icon(Lu.arrowRight, size: 18, color: c.text),
-                      onPressed: busy ? null : () => widget.app.connect(_url.text),
+                      onPressed: busy ? null : () => widget.app.importSubscription(_url.text),
                     ),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(Rad.pill),
@@ -1202,6 +1295,43 @@ class _OnboardingPageState extends State<OnboardingPage> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Окно «скоро закончится»: срок подписки или трафик. Пороги задаёт провайдер.
+class RenewCard extends StatelessWidget {
+  const RenewCard({super.key, required this.app});
+  final AppController app;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.fx;
+    final a = app.renewAlert;
+    if (a == null) return const SizedBox.shrink();
+    return FxCard(
+      padding: const EdgeInsets.all(Sp.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(a.traffic ? Lu.activity : Lu.clock, size: 20, color: c.accent),
+              const SizedBox(width: Sp.sm),
+              Expanded(
+                child: Text(
+                  a.title,
+                  style: Tx.body.copyWith(color: c.text, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: Sp.xs),
+          Text(a.text, style: Tx.sub.copyWith(color: c.muted)),
+          const SizedBox(height: Sp.md),
+          Btn(a.button, icon: Lu.wallet, kind: BtnKind.primary, expand: true, onTap: () => openUrl(a.url)),
+        ],
       ),
     );
   }

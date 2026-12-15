@@ -97,7 +97,9 @@ class ProviderCheckJob : JobService() {
 
             val stateFile = File(home, "notify-state.json")
             val state = readJson(stateFile) ?: JSONObject()
-            val title = text(h["fixerror-brand-name"]) ?: text(h["profile-title"])?.lineSequence()?.first()
+            // Название сервиса — profile-title (есть почти у всех), brand-name/servicename — запасные.
+            val title = text(h["profile-title"])?.lineSequence()?.first()?.takeIf { it.isNotBlank() }
+                ?: text(h["fixerror-brand-name"]) ?: text(h["flclashx-servicename"])
                 ?: target.optString("title").ifEmpty { "FixError" }
             val renew = h["fixerror-renew-url"]?.takeIf { it.startsWith("https://") }
 

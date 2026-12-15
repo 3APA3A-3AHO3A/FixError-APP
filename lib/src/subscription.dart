@@ -216,7 +216,13 @@ class CoreOptions {
     this.localProxyAuth,
     this.geoAutoUpdate,
     this.geoUpdateHours = 24,
+    this.exitProxy,
   });
+
+  /// Через какую группу идёт служебный прокси приложения (внешний IP): та же,
+  /// что на главной. Иначе запрос шёл по правилам подписки и мог уйти через
+  /// другой сервер, и под «LTE 1» показывался IP Финляндии.
+  final String? exitProxy;
 
   /// rule, global, direct.
   final String? mode;
@@ -303,6 +309,7 @@ String buildCoreConfig(
       'type': 'mixed',
       'listen': '127.0.0.1',
       'port': o.localProxyPort,
+      'proxy': ?(o.exitProxy ?? _firstGroup(cfg)),
       'users': [
         {'username': auth.first, 'password': auth.length > 1 ? auth[1] : ''},
       ],
@@ -376,6 +383,57 @@ String buildCoreConfig(
   cfg['dns'] = dns;
 
   return const JsonEncoder.withIndent('  ').convert(cfg);
+}
+
+/// Конфиг ядра для пинга без VPN (из готового [buildCoreConfig]): без TUN,
+/// своих прокси-портов и правил, свой порт управления. Серверы, группы и
+/// DNS провайдера остаются, поэтому замер тот же, что и при включённом VPN.
+String probeCoreConfig(String built, int controllerPort) {
+  final cfg = Map<String, Object?>.from(jsonDecode(built) as Map);
+  for (final k in [
+    'tun',
+    'listeners',
+    'rule-providers',
+    'sub-rules',
+    'sniffer',
+    'skip-auth-prefixes',
+    'geo-auto-update',
+  ]) {
+    cfg.remove(k);
+  }
+  cfg['rules'] = ['MATCH,DIRECT'];
+  cfg['external-controller'] = '127.0.0.1:$controllerPort';
+  cfg['profile'] = {'store-selected': false, 'store-fake-ip': false};
+  final dns = cfg['dns'] is Map ? Map<String, Object?>.from(cfg['dns'] as Map) : <String, Object?>{};
+  dns['enable'] = true;
+  dns['enhanced-mode'] = 'redir-host';
+  for (final k in ['fake-ip-range', 'fake-ip-filter', 'fake-ip-filter-mode', 'fallback-filter']) {
+    dns.remove(k);
+  }
+  // Правила DNS со ссылками на наборы правил и базы геоданных: их в этом ядре нет.
+  final policy = dns['nameserver-policy'];
+  if (policy is Map) {
+    final kept = {
+      for (final e in policy.entries)
+        if (!RegExp(r'rule-set:|geosite:|geoip:', caseSensitive: false).hasMatch('${e.key}')) e.key: e.value,
+    };
+    if (kept.isEmpty) {
+      dns.remove('nameserver-policy');
+    } else {
+      dns['nameserver-policy'] = kept;
+    }
+  }
+  cfg['dns'] = dns;
+  return const JsonEncoder.withIndent('  ').convert(cfg);
+}
+
+String? _firstGroup(Map<String, Object?> cfg) {
+  final g = cfg['proxy-groups'];
+  if (g is! List) return null;
+  for (final e in g) {
+    if (e is Map && e['name'] is String && e['hidden'] != true) return e['name'] as String;
+  }
+  return null;
 }
 
 Object? _plain(Object? v) {

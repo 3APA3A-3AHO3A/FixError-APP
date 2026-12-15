@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:fixerror/src/core.dart';
 import 'package:fixerror/src/offline.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -38,5 +41,48 @@ void main() {
 
   test('битый конфиг не падает', () {
     expect(OfflineConfig.parse('- a\n- b').proxies, isEmpty);
+  });
+
+  test('страна из шаблона Remnawave: exclude-filter отсекает чужие хосты', () {
+    const y = '''
+proxies:
+  - {name: "🇸🇪 Швеция 2", type: vless, server: a.example.org, port: 443}
+  - {name: "🇫🇮 Финляндия 1", type: vless, server: b.example.org, port: 443}
+  - {name: "🇩🇪 Германия 1", type: vless, server: c.example.org, port: 443}
+proxy-groups:
+  - name: 🇫🇮 Финляндия
+    type: fallback
+    proxies: ["🇸🇪 Швеция 2", "🇫🇮 Финляндия 1", "🇩🇪 Германия 1"]
+    exclude-filter: '^(?!.*(Финляндия)).*\$'
+  - name: Без России
+    type: select
+    include-all: true
+    exclude-filter: 'Россия`Германия'
+''';
+    final c = OfflineConfig.parse(y);
+    expect(c.proxies['🇫🇮 Финляндия']!.all, ['🇫🇮 Финляндия 1']);
+    expect(c.proxies['🇫🇮 Финляндия']!.now, '🇫🇮 Финляндия 1');
+    expect(c.proxies['Без России']!.all, ['🇸🇪 Швеция 2', '🇫🇮 Финляндия 1']);
+  });
+
+  test('после отключения автоматическая группа показывает последний реальный сервер', () {
+    const y = '''
+proxies:
+  - {name: "A", type: vless, server: a.example.org, port: 443}
+  - {name: "B", type: vless, server: b.example.org, port: 443}
+proxy-groups:
+  - {name: Авто, type: fallback, proxies: [A, B]}
+''';
+    expect(OfflineConfig.parse(y, last: {'Авто': 'B'}).proxies['Авто']!.now, 'B');
+    expect(OfflineConfig.parse(y, last: {'Авто': 'Нет такого'}).proxies['Авто']!.now, 'A');
+    expect(OfflineConfig.parse(y, selected: {'Авто': 'A'}, last: {'Авто': 'B'}).proxies['Авто']!.now, 'A');
+  });
+
+  test('HWID: новый берётся из id устройства, выданный раньше не меняется', () {
+    final d = Directory.systemTemp.createTempSync('fxhw').path;
+    expect(LocalState(d, deviceId: 'dev1').hwid, 'dev1');
+    expect(LocalState(d, deviceId: 'dev2').hwid, 'dev1');
+    final e = Directory.systemTemp.createTempSync('fxhw').path;
+    expect(LocalState(e).hwid, hasLength(32));
   });
 }

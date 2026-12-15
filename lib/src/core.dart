@@ -9,14 +9,20 @@ import 'package:http/http.dart' as http;
 class CoreChannel {
   static const _ch = MethodChannel('fixerror/core');
 
-  static Future<({String home, String log})> paths() async {
+  static Future<({String home, String log, String? device})> paths() async {
     final m = await _ch.invokeMapMethod<String, String>('paths');
-    return (home: m!['home']!, log: m['log']!);
+    final d = m!['device'];
+    return (home: m['home']!, log: m['log']!, device: d == null || d.isEmpty ? null : d);
   }
 
   static Future<bool> prepare() async => await _ch.invokeMethod<bool>('prepare') ?? false;
   static Future<void> start() => _ch.invokeMethod('start');
   static Future<void> stop() => _ch.invokeMethod('stop');
+
+  /// Ядро для пинга без VPN: pid или 0, если не запустилось.
+  static Future<int> probeStart(String home, String config) async =>
+      await _ch.invokeMethod<int>('probeStart', {'home': home, 'config': config}) ?? 0;
+  static Future<void> probeStop() => _ch.invokeMethod('probeStop');
 
   /// Ссылка, с которой открыли приложение (fixerror://, clash://), один раз.
   static Future<String?> takeLink() => _ch.invokeMethod<String>('takeLink');
@@ -38,11 +44,13 @@ class CoreChannel {
 
   static Future<({String state, int pid, DateTime? since})> status() async {
     final m = await _ch.invokeMapMethod<String, Object?>('status');
-    final since = (m?['since'] as num?)?.toInt() ?? 0;
+    // Служба отдаёт, сколько VPN уже работает (по монотонным часам), а не время
+    // начала: иначе перевод часов на телефоне уводил таймер в минус или в ноль.
+    final up = (m?['uptime'] as num?)?.toInt() ?? 0;
     return (
       state: m?['state'] as String? ?? 'stopped',
       pid: m?['pid'] as int? ?? 0,
-      since: since > 0 ? DateTime.fromMillisecondsSinceEpoch(since) : null,
+      since: up > 0 ? DateTime.now().subtract(Duration(milliseconds: up)) : null,
     );
   }
 }
@@ -72,8 +80,11 @@ class SplitTunnel {
 
 /// Постоянные данные приложения в его папке: HWID и секрет управления ядром.
 class LocalState {
-  LocalState(this.home);
+  LocalState(this.home, {this.deviceId});
   final String home;
+
+  /// Постоянный id устройства от системы (хэш ANDROID_ID); null — нет.
+  final String? deviceId;
 
   String _read(String name, String Function() create) {
     final f = File('$home/$name');
@@ -92,7 +103,9 @@ class LocalState {
   }
 
   /// Идентификатор устройства для лимита устройств у провайдера (x-hwid).
-  String get hwid => _read('hwid', () => _hex(16));
+  /// Уже выданный сохраняется (провайдер его знает); новый берётся из системного
+  /// id устройства, чтобы переустановка приложения не занимала новое место в лимите.
+  String get hwid => _read('hwid', () => deviceId ?? _hex(16));
   String get secret => _read('secret', () => _hex(24));
   // ───────── Профили (подписки) ─────────
   // profiles.json: {"active": id, "items": [{"id", "url", "info"}]}.
@@ -274,22 +287,6 @@ class CoreApi {
     return {for (final e in m.entries) e.key as String: ProxyNode.fromJson(e.key as String, e.value as Map)};
   }
 
-  /// Проверка задержки всех вариантов группы: имя → мс.
-  Future<Map<String, int>> groupDelay(String group) async {
-    final r = await http
-        .get(
-          _u(
-            '/group/${Uri.encodeComponent(group)}/delay'
-            '?url=${Uri.encodeQueryComponent(testUrl)}&timeout=$timeoutMs',
-          ),
-          headers: _h,
-        )
-        .timeout(Duration(milliseconds: timeoutMs + 10000));
-    if (r.statusCode != 200) return const {};
-    final m = jsonDecode(utf8.decode(r.bodyBytes)) as Map;
-    return {for (final e in m.entries) e.key as String: (e.value as num).toInt()};
-  }
-
   /// Скорость: поток {up, down} байт в секунду раз в секунду.
   Stream<({int up, int down})> traffic() async* {
     final c = http.Client();
@@ -301,6 +298,8 @@ class CoreApi {
         final m = jsonDecode(line) as Map;
         yield (up: (m['up'] as num).toInt(), down: (m['down'] as num).toInt());
       }
+    } on Object {
+      // ядро остановилось и оборвало поток — это нормальный конец, не ошибка
     } finally {
       c.close();
     }

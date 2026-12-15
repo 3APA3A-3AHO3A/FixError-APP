@@ -17,23 +17,16 @@ class ServersTab extends StatefulWidget {
 }
 
 class _ServersTabState extends State<ServersTab> {
-  final _open = <String>{};
   bool _byPing = false;
-  bool _init = false;
 
   AppController get app => widget.app;
 
   @override
   Widget build(BuildContext context) {
-    final c = context.fx;
     final groups = visibleGroups(app.proxies);
-    if (!_init && groups.isNotEmpty) {
-      _open.add(groups.first.name);
-      _init = true;
-    }
     final testing = groups.any((g) => g.all.any(app.isPinging));
     return ListView(
-      padding: const EdgeInsets.fromLTRB(Sp.page, 0, Sp.page, 120),
+      padding: const EdgeInsets.fromLTRB(Sp.page, 0, Sp.page, 172),
       children: [
         PageHeader(
           'Серверы',
@@ -47,23 +40,11 @@ class _ServersTabState extends State<ServersTab> {
                   ? null
                   : () {
                       HapticFeedback.lightImpact();
-                      for (final g in groups) {
-                        app.pingGroup(g.name);
-                      }
+                      app.pingAll([for (final g in groups) g.name]);
                     },
             ),
           ],
         ),
-        if (groups.isNotEmpty && !app.running)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Sp.xs, 0, Sp.xs, Sp.md),
-            child: Text(
-              app.can('servers')
-                  ? 'VPN выключен: выбор сохранится и применится при подключении. Пинг без VPN — время соединения с сервером.'
-                  : 'VPN выключен. Пинг без VPN — время соединения с сервером.',
-              style: Tx.sub.copyWith(color: c.muted),
-            ),
-          ),
         if (groups.isEmpty) _Empty(app: app),
         for (final (i, g) in groups.indexed) ...[
           Appear(
@@ -72,9 +53,9 @@ class _ServersTabState extends State<ServersTab> {
             child: GroupCard(
               app: app,
               group: g,
-              open: _open.contains(g.name),
+              open: app.openGroups.contains(g.name),
               byPing: _byPing,
-              onToggle: () => setState(() => _open.contains(g.name) ? _open.remove(g.name) : _open.add(g.name)),
+              onToggle: () => app.toggleGroup(g.name),
             ),
           ),
           const SizedBox(height: Sp.sm),
@@ -177,7 +158,9 @@ class GroupCard extends StatelessWidget {
     final proxies = app.proxies;
     final g = proxies[group.name] ?? group;
     final path = resolvePath(proxies, g.name);
-    final leaf = path.isEmpty ? '—' : path.last;
+    // Под названием — то, что выбрано в группе (например «Авто»); конечный
+    // сервер виден на плитке выбранного варианта.
+    final leaf = g.now ?? (path.isEmpty ? '—' : path.last);
     final locked = !app.can('servers');
     final testing = g.all.any(app.isPinging);
     var members = g.all;
@@ -196,7 +179,7 @@ class GroupCard extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(Sp.sm, Sp.sm, Sp.xs, Sp.sm),
               child: Row(
                 children: [
-                  GroupIcon(name: g.name, url: g.icon),
+                  GroupIcon(name: g.name, url: g.icon, size: 44),
                   const SizedBox(width: Sp.md),
                   Expanded(
                     child: Column(

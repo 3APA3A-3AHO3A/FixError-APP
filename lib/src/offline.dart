@@ -26,7 +26,12 @@ class OfflineConfig {
   };
 
   /// [selected] — выбор человека: группа → вариант.
-  static OfflineConfig parse(String text, {Map<String, String> selected = const {}}) {
+  /// [last] — что автоматические группы (url-test, fallback) выбрали при последнем подключении.
+  static OfflineConfig parse(
+    String text, {
+    Map<String, String> selected = const {},
+    Map<String, String> last = const {},
+  }) {
     final doc = loadYaml(text);
     if (doc is! Map) return OfflineConfig._(const {}, const {});
     final proxies = <String, ProxyNode>{};
@@ -52,29 +57,49 @@ class OfflineConfig {
       if (g['include-all'] == true || g['include-all-proxies'] == true) {
         all = [...all, ...names.where((n) => !all.contains(n))];
       }
-      final filter = g['filter'];
-      if (filter is String && filter.isNotEmpty) {
-        final re = RegExp(filter);
+      // Как в ядре: filter и exclude-filter — несколько выражений через «`»,
+      // группы и DIRECT/REJECT они не трогают. Панель Remnawave вставляет в группу
+      // все хосты, а лишние отсекает exclude-filter (страны в шаблонах).
+      final keep = _patterns(g['filter']);
+      final drop = _patterns(g['exclude-filter']);
+      if (keep.isNotEmpty || drop.isNotEmpty) {
         all = [
           for (final m in all)
-            if (groupNames.contains(m) || _builtin(m) || re.hasMatch(m)) m,
+            if (groupNames.contains(m) ||
+                _builtin(m) ||
+                ((keep.isEmpty || keep.any((r) => r.hasMatch(m))) && !drop.any((r) => r.hasMatch(m))))
+              m,
         ];
       }
       for (final m in all) {
         if (_builtin(m)) proxies.putIfAbsent(m, () => ProxyNode(name: m, type: m == 'DIRECT' ? 'Direct' : 'Reject'));
       }
-      final pick = selected[name];
+      final pick = [selected[name], last[name]].firstWhere((n) => n != null && all.contains(n), orElse: () => null);
       proxies[name] = ProxyNode(
         name: name,
         type: _types['${g['type']}'] ?? '${g['type']}',
         all: all,
-        now: pick != null && all.contains(pick) ? pick : (all.isEmpty ? null : all.first),
+        now: pick ?? (all.isEmpty ? null : all.first),
         hidden: g['hidden'] == true,
         icon: g['icon'] is String ? g['icon'] as String : null,
       );
     }
     proxies['GLOBAL'] = ProxyNode(name: 'GLOBAL', type: 'Selector', all: order, hidden: true);
     return OfflineConfig._(proxies, endpoints);
+  }
+
+  static List<RegExp> _patterns(Object? v) {
+    if (v is! String || v.isEmpty) return const [];
+    final out = <RegExp>[];
+    for (final p in v.split('`')) {
+      if (p.isEmpty) continue;
+      try {
+        out.add(RegExp(p));
+      } on FormatException {
+        // выражение, которое Dart не понимает, просто не применяем
+      }
+    }
+    return out;
   }
 
   static bool _builtin(String n) => n == 'DIRECT' || n == 'REJECT' || n == 'REJECT-DROP' || n == 'PASS';
@@ -132,7 +157,32 @@ class Selections {
   }
 
   void remove(String id) {
-    final f = _f(id);
-    if (f.existsSync()) f.deleteSync();
+    for (final f in [_f(id), _last(id)]) {
+      if (f.existsSync()) f.deleteSync();
+    }
+  }
+
+  File _last(String id) => File('$home/profiles/$id.last.json');
+
+  /// Последний выбор автоматических групп, пока VPN был включён: после
+  /// отключения на главной остаётся сервер, через который реально шёл трафик.
+  Map<String, String> readLast(String id) {
+    try {
+      final f = _last(id);
+      if (!f.existsSync()) return {};
+      return Map<String, String>.from(jsonDecode(f.readAsStringSync()) as Map);
+    } on Object {
+      return {};
+    }
+  }
+
+  void saveLast(String id, Map<String, String> m) {
+    if (m.isEmpty) return;
+    final f = _last(id);
+    final old = readLast(id);
+    if (m.entries.every((e) => old[e.key] == e.value)) return;
+    f
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(jsonEncode({...old, ...m}));
   }
 }
