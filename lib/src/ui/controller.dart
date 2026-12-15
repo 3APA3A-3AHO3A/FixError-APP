@@ -1190,12 +1190,19 @@ class AppController extends ChangeNotifier {
     final leaf = path.isEmpty ? name : path.last;
     final probe = await _probeApi();
     if (probe != null) {
-      try {
-        final d = await probe.delay(leaf);
-        return d == null || d <= 0 ? null : d;
-      } on Exception {
-        return null;
+      // Только что поднятое ядро ещё разрешает адреса серверов: первые замеры
+      // теряются, поэтому в первые 15 секунд неудачный замер повторяем.
+      for (var attempt = 0; attempt < 2; attempt++) {
+        try {
+          final d = await probe.delay(leaf);
+          if (d != null && d > 0) return d;
+        } on Exception {
+          // ниже — повтор или «нет ответа»
+        }
+        final at = _probeAt;
+        if (at == null || DateTime.now().difference(at) > const Duration(seconds: 15)) break;
       }
+      return null;
     }
     // Ядро не запустилось: хотя бы время TCP-соединения с сервером.
     final e = _offline?.endpoints[leaf];
@@ -1204,6 +1211,7 @@ class AppController extends ChangeNotifier {
   }
 
   CoreApi? _probe;
+  DateTime? _probeAt;
   Future<CoreApi?>? _probeStarting;
   Timer? _probeIdle;
 
@@ -1234,7 +1242,10 @@ class AppController extends ChangeNotifier {
       final a = CoreApi(probePort, l.secret, testUrl: testUrl, timeoutMs: testTimeout * 1000);
       for (var i = 0; i < 60; i++) {
         if (running) break;
-        if (await a.version() != null) return _probe = a;
+        if (await a.version() != null) {
+          _probeAt = DateTime.now();
+          return _probe = a;
+        }
         await Future<void>.delayed(const Duration(milliseconds: 250));
       }
     } on Object {
