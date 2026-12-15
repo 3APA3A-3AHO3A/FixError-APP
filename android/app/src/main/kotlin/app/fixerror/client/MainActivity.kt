@@ -1,6 +1,12 @@
 package app.fixerror.client
 
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageInstaller
+import android.net.Uri
 import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -12,6 +18,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
+import java.io.File
 import kotlin.concurrent.thread
 
 class MainActivity : FlutterActivity() {
@@ -24,6 +31,7 @@ class MainActivity : FlutterActivity() {
         pendingLink = linkOf(intent)
         ProviderCheckJob.schedule(this)
         askNotifications()
+        registerInstallReceiver()
         val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fixerror/core")
         channel = ch
         ch.setMethodCallHandler { call, result ->
@@ -87,6 +95,19 @@ class MainActivity : FlutterActivity() {
                 "probeStop" -> {
                     Probe.stop()
                     result.success(null)
+                }
+                "abis" -> result.success(Build.SUPPORTED_ABIS.toList())
+                "installApk" -> {
+                    @Suppress("UNCHECKED_CAST")
+                    val a = call.arguments as Map<String, String>
+                    thread {
+                        val r = try {
+                            installApk(File(a["path"]!!), a["sha256"]!!)
+                        } catch (e: Exception) {
+                            e.message ?: e.javaClass.simpleName
+                        }
+                        runOnUiThread { result.success(r) }
+                    }
                 }
                 else -> result.notImplemented()
             }
@@ -170,6 +191,105 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val REQ_VPN = 1
         private const val REQ_NOTIFY = 2
+        private const val ACTION_INSTALL = "app.fixerror.client.INSTALL_RESULT"
+    }
+
+    /**
+     * Обновление приложения: сверяем SHA256 с релизом и отдаём APK системному
+     * установщику через PackageInstaller. Ставит его всё равно Android после
+     * подтверждения пользователем, и только с тем же ключом подписи.
+     */
+    private fun installApk(apk: File, sha256: String): String {
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            runOnUiThread {
+                startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+                )
+            }
+            return "permission"
+        }
+        val md = MessageDigest.getInstance("SHA-256")
+        apk.inputStream().use { input ->
+            val buf = ByteArray(1 shl 16)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        val got = md.digest().joinToString("") { "%02x".format(it) }
+        if (!got.equals(sha256, ignoreCase = true)) return "hash"
+        val installer = packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        params.setAppPackageName(packageName)
+        params.setSize(apk.length())
+        val id = installer.createSession(params)
+        installer.openSession(id).use { session ->
+            apk.inputStream().use { input ->
+                session.openWrite("FixError.apk", 0, apk.length()).use { out ->
+                    input.copyTo(out)
+                    session.fsync(out)
+                }
+            }
+            var flags = PendingIntent.FLAG_UPDATE_CURRENT
+            if (Build.VERSION.SDK_INT >= 31) flags = flags or PendingIntent.FLAG_MUTABLE
+            val pi = PendingIntent.getBroadcast(
+                this, id, Intent(ACTION_INSTALL).setPackage(packageName), flags
+            )
+            session.commit(pi.intentSender)
+        }
+        return "ok"
+    }
+
+    private val installReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (val st = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -999)) {
+                PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                    val confirm = if (Build.VERSION.SDK_INT >= 33) {
+                        intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(Intent.EXTRA_INTENT)
+                    }
+                    confirm?.let {
+                        it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(it)
+                    }
+                }
+                PackageInstaller.STATUS_SUCCESS -> {}
+                PackageInstaller.STATUS_FAILURE_ABORTED ->
+                    channel?.invokeMethod("install", mapOf("status" to "cancel"))
+                else -> channel?.invokeMethod(
+                    "install",
+                    mapOf(
+                        "status" to "fail",
+                        "message" to (intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "код $st"),
+                    )
+                )
+            }
+        }
+    }
+
+    private var installRegistered = false
+
+    private fun registerInstallReceiver() {
+        if (installRegistered) return
+        val f = IntentFilter(ACTION_INSTALL)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(installReceiver, f, RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(installReceiver, f)
+        }
+        installRegistered = true
+    }
+
+    override fun onDestroy() {
+        if (installRegistered) {
+            unregisterReceiver(installReceiver)
+            installRegistered = false
+        }
+        super.onDestroy()
     }
 
     /**

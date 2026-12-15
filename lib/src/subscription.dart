@@ -7,7 +7,7 @@ import 'policy.dart';
 
 /// Версия ядра, которую приложение называет провайдеру в User-Agent.
 const coreVersion = '1.19.35';
-const appVersion = '0.1.0';
+const appVersion = String.fromEnvironment('FX_VERSION', defaultValue: '0.1.0');
 
 /// User-Agent подписки. Начинается с `mihomo/`: стандартные правила ответа
 /// панелей (Remnawave и др.) ищут имя ядра в начале строки и отдают шаблон

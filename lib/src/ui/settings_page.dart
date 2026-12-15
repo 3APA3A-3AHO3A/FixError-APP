@@ -5,6 +5,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../subscription.dart';
+import '../update.dart' show appBuild;
 import 'controller.dart';
 import 'home_page.dart' show openUrl;
 import 'icons.dart';
@@ -220,7 +221,10 @@ class SettingsTab extends StatelessWidget {
               const SizedBox(height: Sp.md),
               Text('FixError', style: Tx.headline.copyWith(color: c.text)),
               const SizedBox(height: 2),
-              Text('Версия $appVersion · ядро Prizrak-Core $coreVersion', style: Tx.sub.copyWith(color: c.muted)),
+              Text(
+                'Версия $appVersion${appBuild > 0 ? ' ($appBuild)' : ''} · ядро Prizrak-Core $coreVersion',
+                style: Tx.sub.copyWith(color: c.muted),
+              ),
               const SizedBox(height: Sp.lg),
               Text(
                 'Приложение подключается только к вашему провайдеру. Ядро Prizrak-Core распространяется по GPL-3.0.',
@@ -228,6 +232,20 @@ class SettingsTab extends StatelessWidget {
                 style: Tx.para.copyWith(color: c.muted),
               ),
               const SizedBox(height: Sp.xl),
+              if (app.canSelfUpdate) ...[
+                Btn(
+                  'Проверить обновления',
+                  icon: Lu.refreshCw,
+                  expand: true,
+                  onTap: () async {
+                    final m = await app.checkAppUpdate();
+                    if (ctx.mounted) {
+                      ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(m)));
+                    }
+                  },
+                ),
+                const SizedBox(height: Sp.sm),
+              ],
               Btn('Документация', icon: Lu.circleHelp, expand: true, onTap: () => openUrl(docsUrl)),
               const SizedBox(height: Sp.sm),
               Btn(

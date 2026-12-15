@@ -12,6 +12,7 @@ import '../news.dart';
 import '../offline.dart';
 import '../policy.dart';
 import '../subscription.dart';
+import '../update.dart';
 import 'widgets.dart' show bytes, daysWord;
 
 /// Сколько секунд скорости держим для графиков.
@@ -182,6 +183,131 @@ class AppController extends ChangeNotifier {
     if (!can('update') || local == null) return;
     local!.prefs = {...local!.prefs, 'updateHours': v};
     notifyListeners();
+  }
+
+  // ───────── Обновление приложения ─────────
+
+  /// Новая версия приложения, если вышла.
+  UpdateInfo? appUpdate;
+
+  /// Доля скачанного APK; null — не качаем.
+  double? updateProgress;
+
+  /// Подсказка под кнопкой «Обновить» (нужно разрешение, ошибка).
+  String? updateNote;
+  bool updateChecking = false;
+  List<String> _abis = const [];
+  DateTime? _updateTriedAt;
+
+  /// Сама обновляется только сборка из CI на Android.
+  bool get canSelfUpdate => Platform.isAndroid && appBuild > 0;
+
+  /// Показывать карточку: есть новая версия и её не отложили.
+  bool get showAppUpdate => appUpdate != null && (_pref<num>('updateSkip'))?.toInt() != appUpdate!.build;
+  void skipAppUpdate() {
+    if (appUpdate != null) _setPref('updateSkip', appUpdate!.build);
+  }
+
+  void _autoCheckAppUpdate() {
+    if (!canSelfUpdate || updateChecking || updateProgress != null) return;
+    final now = DateTime.now();
+    final last = DateTime.fromMillisecondsSinceEpoch((_pref<num>('updateCheckedAt') ?? 0).toInt());
+    // При запуске, дальше раз в сутки; после неудачи — не чаще раза в час.
+    if (_updateTriedAt != null && now.difference(last) < const Duration(hours: 24)) return;
+    if (_updateTriedAt != null && now.difference(_updateTriedAt!) < const Duration(hours: 1)) return;
+    unawaited(checkAppUpdate());
+  }
+
+  /// Узнать о новой версии; возвращает текст для пользователя.
+  Future<String> checkAppUpdate() async {
+    if (!canSelfUpdate) return 'Эта сборка не обновляется сама';
+    if (updateChecking) return 'Уже проверяем';
+    updateChecking = true;
+    _updateTriedAt = DateTime.now();
+    notifyListeners();
+    try {
+      if (_abis.isEmpty) _abis = await CoreChannel.abis();
+      final u = await fetchUpdate(appChannel);
+      if (u == null) return 'Не удалось узнать о новой версии';
+      _setPref('updateCheckedAt', DateTime.now().millisecondsSinceEpoch);
+      appUpdate = u.build > appBuild && u.pick(_abis) != null ? u : null;
+      return appUpdate == null ? 'У вас последняя версия' : 'Доступна ${updateTitle(appUpdate!)}';
+    } catch (e) {
+      return 'Не удалось проверить обновления: ${netReason(e)}';
+    } finally {
+      updateChecking = false;
+      notifyListeners();
+    }
+  }
+
+  static String updateTitle(UpdateInfo u) =>
+      u.version.isEmpty ? 'сборка ${u.build}' : 'версия ${u.version} (сборка ${u.build})';
+
+  /// Скачать APK своей архитектуры и открыть системный установщик.
+  Future<void> installAppUpdate() async {
+    final u = appUpdate;
+    final l = local;
+    if (u == null || l == null || updateProgress != null) return;
+    final apk = u.pick(_abis);
+    if (apk == null) return;
+    final f = File('${l.home}/update/FixError-${u.build}.apk');
+    updateNote = null;
+    updateProgress = 0;
+    notifyListeners();
+    try {
+      if (!f.existsSync()) {
+        var shown = 0.0;
+        await downloadApk(apk, f, (p) {
+          updateProgress = p;
+          if (p - shown >= 0.01) {
+            shown = p;
+            notifyListeners();
+          }
+        });
+      }
+      updateProgress = 1;
+      notifyListeners();
+      final r = await CoreChannel.installApk(f.path, apk.sha256);
+      switch (r) {
+        case 'ok':
+          break;
+        case 'permission':
+          updateNote = 'Разрешите установку из FixError и нажмите «Обновить» ещё раз';
+        case 'hash':
+          if (f.existsSync()) f.deleteSync();
+          updateNote = 'Файл скачался с ошибкой, попробуйте ещё раз';
+        default:
+          updateNote = 'Не удалось установить: $r';
+      }
+    } catch (e) {
+      updateNote = 'Не удалось скачать: ${netReason(e)}';
+    } finally {
+      updateProgress = null;
+      notifyListeners();
+    }
+  }
+
+  void _onInstall(String status, String message) {
+    updateNote = switch (status) {
+      'cancel' => 'Установка отменена',
+      'fail' => 'Не удалось установить: $message',
+      _ => null,
+    };
+    notifyListeners();
+  }
+
+  /// Скачанные APK не новее этой сборки больше не нужны.
+  void _cleanUpdates() {
+    final dir = Directory('${local!.home}/update');
+    if (!dir.existsSync()) return;
+    for (final f in dir.listSync().whereType<File>()) {
+      final n = int.tryParse(RegExp(r'FixError-(\d+)\.apk$').firstMatch(f.path)?.group(1) ?? '');
+      if (n == null || n <= appBuild) {
+        try {
+          f.deleteSync();
+        } catch (_) {}
+      }
+    }
   }
 
   // ───────── Оформление ─────────
@@ -661,7 +787,8 @@ class AppController extends ChangeNotifier {
     _loadFeed();
     _writeNotifyTarget();
     notifyListeners();
-    CoreChannel.onLink(_onLink);
+    CoreChannel.onEvents(link: _onLink, install: _onInstall);
+    _cleanUpdates();
     final first = await CoreChannel.takeLink();
     if (first != null) _onLink(first);
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _poll());
@@ -713,7 +840,10 @@ class AppController extends ChangeNotifier {
     }
     if (s.state.startsWith('error')) _fail(s.state.substring(6).trim());
     // Первая проверка сразу после запуска, дальше раз в минуту (и без VPN тоже).
-    if (tick % 60 == 0) _autoUpdate();
+    if (tick % 60 == 0) {
+      _autoUpdate();
+      _autoCheckAppUpdate();
+    }
     // Без VPN и без перемен не перестраиваем весь интерфейс каждую секунду.
     if (running || changed || wasRunning || _awaitingStart) notifyListeners();
   }
