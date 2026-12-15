@@ -185,7 +185,7 @@ class FxColors extends ThemeExtension<FxColors> {
 
 /// Шрифтовая шкала. Иерархия — весом и цветом, размеров немного.
 abstract final class Tx {
-  static const _f = 'Inter';
+  static const _f = 'Onest';
   static const _tab = [FontFeature.tabularFigures()];
 
   /// Крупные числа (скорость).
@@ -270,13 +270,13 @@ ThemeData buildTheme(FxColors c) {
     outlineVariant: c.line,
   );
   final base = (c.dark ? ThemeData.dark() : ThemeData.light()).textTheme.apply(
-    fontFamily: 'Inter',
+    fontFamily: 'Onest',
     bodyColor: c.text,
     displayColor: c.text,
   );
   return ThemeData(
     useMaterial3: true,
-    fontFamily: 'Inter',
+    fontFamily: 'Onest',
     colorScheme: scheme,
     extensions: [c],
     scaffoldBackgroundColor: c.bg,
