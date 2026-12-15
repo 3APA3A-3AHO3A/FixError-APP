@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import 'icons.dart';
@@ -1046,13 +1047,22 @@ class GroupIcon extends StatelessWidget {
     Widget child = fallback;
     if (u != null && u.startsWith('https://')) {
       child = u.toLowerCase().endsWith('.svg')
-          ? SvgPicture.network(
-              u,
-              width: size * 0.5,
-              height: size * 0.5,
-              colorFilter: ColorFilter.mode(c.text, BlendMode.srcIn),
-              placeholderBuilder: (_) => fallback,
-              errorBuilder: (_, _, _) => fallback,
+          ? FutureBuilder<String?>(
+              future: _svg(u),
+              builder: (context, snap) {
+                final text = snap.data;
+                if (text == null) return fallback;
+                // Одноцветную иконку красим в цвет текста (видна в обеих темах),
+                // цветную (флаг, логотип) оставляем как есть: иначе она заливается
+                // одним цветом и превращается в сплошной прямоугольник.
+                return SvgPicture.string(
+                  text,
+                  width: size * 0.5,
+                  height: size * 0.5,
+                  colorFilter: svgIsMono(text) ? ColorFilter.mode(c.text, BlendMode.srcIn) : null,
+                  errorBuilder: (_, _, _) => fallback,
+                );
+              },
             )
           : Image.network(u, width: size * 0.5, height: size * 0.5, errorBuilder: (_, _, _) => fallback);
     }
@@ -1064,6 +1074,33 @@ class GroupIcon extends StatelessWidget {
       child: child,
     );
   }
+}
+
+final _svgCache = <String, Future<String?>>{};
+
+Future<String?> _svg(String url) => _svgCache.putIfAbsent(url, () async {
+  try {
+    final r = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 10));
+    if (r.statusCode != 200 || !r.body.contains('<svg')) return null;
+    return r.body;
+  } on Object {
+    _svgCache.remove(url);
+    return null;
+  }
+});
+
+/// Одноцветная ли SVG: не больше одного явного цвета заливки и обводки
+/// (none, currentColor и прозрачные не в счёт).
+bool svgIsMono(String svg) {
+  final colors = <String>{};
+  final re = RegExp(r'''(?:fill|stroke|stop-color)\s*[=:]\s*["']?\s*(#[0-9a-fA-F]{3,8}|rgba?\([^)]*\)|[a-zA-Z]+)''');
+  for (final m in re.allMatches(svg)) {
+    final v = m.group(1)!.toLowerCase();
+    if (v == 'none' || v == 'currentcolor' || v == 'transparent' || v == 'inherit') continue;
+    colors.add(v);
+    if (colors.length > 1) return false;
+  }
+  return true;
 }
 
 /// Название сервера: флаг рисуется SVG-кружком, а не эмодзи.

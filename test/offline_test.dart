@@ -61,4 +61,17 @@ proxy-groups:
     expect(c.proxies['🇫🇮 Финляндия']!.now, '🇫🇮 Финляндия 1');
     expect(c.proxies['Без России']!.all, ['🇸🇪 Швеция 2', '🇫🇮 Финляндия 1']);
   });
+
+  test('после отключения автоматическая группа показывает последний реальный сервер', () {
+    const y = '''
+proxies:
+  - {name: "A", type: vless, server: a.example.org, port: 443}
+  - {name: "B", type: vless, server: b.example.org, port: 443}
+proxy-groups:
+  - {name: Авто, type: fallback, proxies: [A, B]}
+''';
+    expect(OfflineConfig.parse(y, last: {'Авто': 'B'}).proxies['Авто']!.now, 'B');
+    expect(OfflineConfig.parse(y, last: {'Авто': 'Нет такого'}).proxies['Авто']!.now, 'A');
+    expect(OfflineConfig.parse(y, selected: {'Авто': 'A'}, last: {'Авто': 'B'}).proxies['Авто']!.now, 'A');
+  });
 }

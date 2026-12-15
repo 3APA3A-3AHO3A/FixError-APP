@@ -143,10 +143,12 @@ class _HomePageState extends State<HomePage> {
                 ignoring: i != _tab,
                 // Анимация проявления снаружи TickerMode: иначе у уходящей вкладки
                 // она замирает на полпути и вкладка остаётся видна под новой.
+                // Смена «через затухание»: уходящая гаснет за 120 мс, новая проявляется
+                // только после этого, поэтому две вкладки никогда не видны одновременно.
                 child: AnimatedOpacity(
                   opacity: i == _tab ? 1 : 0,
-                  duration: i == _tab ? Dur.base : Dur.fast,
-                  curve: Dur.out,
+                  duration: i == _tab ? const Duration(milliseconds: 320) : Dur.press,
+                  curve: i == _tab ? const Interval(0.4, 1, curve: Curves.easeOutCubic) : Curves.easeIn,
                   child: AnimatedSlide(
                     offset: i == _tab ? Offset.zero : const Offset(0, 0.015),
                     duration: Dur.base,
@@ -506,7 +508,7 @@ class ProviderPanel extends StatelessWidget {
   const ProviderPanel({super.key, required this.app});
   final AppController app;
 
-  /// Сколько кнопок видно сразу; остальные в «Ещё».
+  /// Сколько кнопок помещается в ряд вместе с «Ещё»: больше трёх ссылок — две и «Ещё».
   static const _visible = 3;
 
   /// Кнопки провайдера: главная (пополнить или продлить) выделена, одна ссылка —
@@ -526,7 +528,7 @@ class ProviderPanel extends StatelessWidget {
       for (final b in p.buttons) ProviderLink(b.text, b.url, b.icon == null ? linkIcon(b.url) : buttonIcon(b.icon)),
     ];
     final links = dedupeLinks(all);
-    final shown = links.length <= _visible + 1 ? links : links.take(_visible).toList();
+    final shown = links.length <= _visible ? links : links.take(_visible - 1).toList();
     final rest = links.skip(shown.length).toList();
     return [
       for (final l in shown) ChipBtn(l.text, icon: l.icon, primary: l.primary, onTap: () => openUrl(l.url)),

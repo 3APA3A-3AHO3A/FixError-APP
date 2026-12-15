@@ -26,7 +26,12 @@ class OfflineConfig {
   };
 
   /// [selected] — выбор человека: группа → вариант.
-  static OfflineConfig parse(String text, {Map<String, String> selected = const {}}) {
+  /// [last] — что автоматические группы (url-test, fallback) выбрали при последнем подключении.
+  static OfflineConfig parse(
+    String text, {
+    Map<String, String> selected = const {},
+    Map<String, String> last = const {},
+  }) {
     final doc = loadYaml(text);
     if (doc is! Map) return OfflineConfig._(const {}, const {});
     final proxies = <String, ProxyNode>{};
@@ -69,12 +74,12 @@ class OfflineConfig {
       for (final m in all) {
         if (_builtin(m)) proxies.putIfAbsent(m, () => ProxyNode(name: m, type: m == 'DIRECT' ? 'Direct' : 'Reject'));
       }
-      final pick = selected[name];
+      final pick = [selected[name], last[name]].firstWhere((n) => n != null && all.contains(n), orElse: () => null);
       proxies[name] = ProxyNode(
         name: name,
         type: _types['${g['type']}'] ?? '${g['type']}',
         all: all,
-        now: pick != null && all.contains(pick) ? pick : (all.isEmpty ? null : all.first),
+        now: pick ?? (all.isEmpty ? null : all.first),
         hidden: g['hidden'] == true,
         icon: g['icon'] is String ? g['icon'] as String : null,
       );
@@ -152,7 +157,32 @@ class Selections {
   }
 
   void remove(String id) {
-    final f = _f(id);
-    if (f.existsSync()) f.deleteSync();
+    for (final f in [_f(id), _last(id)]) {
+      if (f.existsSync()) f.deleteSync();
+    }
+  }
+
+  File _last(String id) => File('$home/profiles/$id.last.json');
+
+  /// Последний выбор автоматических групп, пока VPN был включён: после
+  /// отключения на главной остаётся сервер, через который реально шёл трафик.
+  Map<String, String> readLast(String id) {
+    try {
+      final f = _last(id);
+      if (!f.existsSync()) return {};
+      return Map<String, String>.from(jsonDecode(f.readAsStringSync()) as Map);
+    } on Object {
+      return {};
+    }
+  }
+
+  void saveLast(String id, Map<String, String> m) {
+    if (m.isEmpty) return;
+    final f = _last(id);
+    final old = readLast(id);
+    if (m.entries.every((e) => old[e.key] == e.value)) return;
+    f
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(jsonEncode({...old, ...m}));
   }
 }

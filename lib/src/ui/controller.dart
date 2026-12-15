@@ -810,9 +810,27 @@ class AppController extends ChangeNotifier {
   Future<void> loadProxies() async {
     try {
       proxies = await api!.proxies();
+      _rememberAuto();
       notifyListeners();
     } on Exception {
       // ядро ещё запускается
+    }
+  }
+
+  static const _autoTypes = {'URLTest', 'Fallback', 'LoadBalance'};
+
+  void _rememberAuto() {
+    final l = local;
+    final id = l?.activeId;
+    if (l == null || id == null) return;
+    final m = <String, String>{
+      for (final p in proxies.values)
+        if (_autoTypes.contains(p.type) && p.now != null && p.now!.isNotEmpty) p.name: p.now!,
+    };
+    try {
+      Selections(l.home).saveLast(id, m);
+    } on Object {
+      // не удалось сохранить — после отключения покажем первый сервер группы
     }
   }
 
@@ -927,7 +945,8 @@ class AppController extends ChangeNotifier {
     try {
       final f = File(l.profileConfig(id));
       if (!f.existsSync()) return;
-      _offline = OfflineConfig.parse(f.readAsStringSync(), selected: Selections(l.home).read(id));
+      final sel = Selections(l.home);
+      _offline = OfflineConfig.parse(f.readAsStringSync(), selected: sel.read(id), last: sel.readLast(id));
       proxies = _offline!.proxies;
     } on Object {
       // повреждённый конфиг: серверы появятся после обновления подписки

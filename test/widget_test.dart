@@ -222,4 +222,10 @@ void main() {
     ]);
     expect(l.map((e) => e.text), ['Кабинет', 'Канал']);
   });
+
+  test('svgIsMono: флаг цветной, иконка одноцветная', () {
+    expect(svgIsMono('<svg><path fill="#000" d=""/><path fill="#000" d=""/></svg>'), isTrue);
+    expect(svgIsMono('<svg><path stroke="currentColor" fill="none"/></svg>'), isTrue);
+    expect(svgIsMono('<svg><rect fill="#fff"/><rect fill="#0039a6"/><rect fill="#d52b1e"/></svg>'), isFalse);
+  });
 }
