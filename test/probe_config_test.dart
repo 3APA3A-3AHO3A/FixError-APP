@@ -60,4 +60,19 @@ proxy-groups:
     final l = (c['listeners'] as List).single as Map;
     expect(l['proxy'], 'Сервер VPN');
   });
+
+  test('адреса TUN передаются ядру', () {
+    const sub = 'proxies:\n  - {name: A, type: direct}\n';
+    final c = jsonDecode(
+      buildCoreConfig(
+        sub,
+        controllerSocket: 'api.sock',
+        secret: 's',
+        options: const CoreOptions(tunV4: '172.20.1.5', tunV6: 'fd12:1:2:3::1'),
+      ),
+    ) as Map;
+    final t = c['tun'] as Map;
+    expect(t['inet4-address'], ['172.20.1.5/30']);
+    expect(t['inet6-address'], ['fd12:1:2:3::1/126']);
+  });
 }
