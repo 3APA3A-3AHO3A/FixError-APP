@@ -307,6 +307,8 @@ class CoreApi {
         final m = jsonDecode(line) as Map;
         yield (up: (m['up'] as num).toInt(), down: (m['down'] as num).toInt());
       }
+    } on Object {
+      // ядро остановилось и оборвало поток — это нормальный конец, не ошибка
     } finally {
       c.close();
     }

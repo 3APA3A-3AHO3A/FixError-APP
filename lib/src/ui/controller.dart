@@ -477,7 +477,7 @@ class AppController extends ChangeNotifier {
         // выходит в интернет через IPv6 (WARP), показывал бы IPv6-адрес.
         final v4 = await get('https://api.ipify.org?format=json');
         final ip = v4?['ip'] is String ? v4!['ip'] as String : null;
-        final who = await get('https://ipwho.is/${ip ?? ''}?fields=ip,success,country,country_code,city');
+        final who = await get('https://ipwho.is/${ip ?? ''}?lang=ru&fields=ip,success,country,country_code,city');
         final ok = who != null && who['success'] != false && who['ip'] is String;
         final shown = ip ?? (ok ? who['ip'] as String : null);
         if (shown == null) continue;

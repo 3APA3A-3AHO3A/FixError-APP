@@ -789,9 +789,8 @@ class LocationCard extends StatelessWidget {
       cc = countryCode(leaf) ?? countryCode(choice);
       final proto = node == null ? '' : _proto(node.type);
       if (app.running && ip != null) {
-        if (ip.country != null) title = [ip.country!, if (ip.city != null) ip.city!].join(', ');
-        cc = ip.code ?? cc;
-        sub = ['IP ${ip.ip}', if (proto.isNotEmpty) proto].join(' · ');
+        // Название сервера остаётся заголовком, внешний адрес и его страна — строкой ниже.
+        sub = ['IP ${ip.ip}', if (ip.country != null) ip.country!].join(' · ');
       } else {
         sub = [g.name, if (proto.isNotEmpty) proto].join(' · ');
       }
