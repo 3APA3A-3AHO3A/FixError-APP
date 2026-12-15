@@ -109,6 +109,20 @@ class LocalState {
   String get hwid => _read('hwid', () => deviceId ?? _hex(16));
   String get secret => _read('secret', () => _hex(24));
 
+  /// Адреса TUN «v4 dns v6» (файл tun-net, его же читает служба VPN): свои на
+  /// установку. Ядру их нужно передать в конфиге, иначе стеки system и mixed
+  /// берут адрес из fake-ip-range, не совпадающий с интерфейсом, и трафик не идёт.
+  ({String v4, String v6}) get tunNet {
+    final p = _read('tun-net', () {
+      final r = Random.secure();
+      final a = 16 + r.nextInt(16), b = r.nextInt(256), c = r.nextInt(64) * 4;
+      String h() => r.nextInt(0x10000).toRadixString(16).padLeft(4, '0');
+      final pre = r.nextInt(256).toRadixString(16).padLeft(2, '0');
+      return '172.$a.$b.${c + 1} 172.$a.$b.${c + 2} fd$pre:${h()}:${h()}:${h()}::1';
+    }).split(' ');
+    return (v4: p[0], v6: p.length > 2 ? p[2] : 'fdfe:dcba:9876::1');
+  }
+
   /// Пароль служебного прокси приложения (внешний IP): отдельный от секрета
   /// управления ядром, чтобы утечка одного не открывала другое.
   String get proxyAuth => _read('proxy-auth', () => 'fx:${_hex(16)}');

@@ -343,6 +343,8 @@ class AppController extends ChangeNotifier {
     geoAutoUpdate: geoAuto,
     geoUpdateHours: geoHours,
     exitProxy: policy.mainGroup,
+    tunV4: local?.tunNet.v4,
+    tunV6: local?.tunNet.v6,
   );
 
   /// То же в фоновом изоляте: разбор большой подписки (YAML) занимает сотни

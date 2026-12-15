@@ -218,6 +218,8 @@ class CoreOptions {
     this.geoAutoUpdate,
     this.geoUpdateHours = 24,
     this.exitProxy,
+    this.tunV4,
+    this.tunV6,
   });
 
   /// Через какую группу идёт служебный прокси приложения (внешний IP): та же,
@@ -248,6 +250,10 @@ class CoreOptions {
   final String? localProxyAuth;
   final bool? geoAutoUpdate;
   final int geoUpdateHours;
+
+  /// Адреса интерфейса TUN (как их выставила служба VPN), без маски.
+  final String? tunV4;
+  final String? tunV6;
 }
 
 /// Готовые DNS-серверы для раздела «Общие».
@@ -388,6 +394,9 @@ String buildCoreConfig(
     'auto-route': false,
     'auto-detect-interface': false,
     'dns-hijack': ['any:53'],
+    // Те же адреса, что у интерфейса: без них стеки system и mixed не пропускают трафик.
+    if (o.tunV4 != null) 'inet4-address': ['${o.tunV4}/30'],
+    if (o.tunV6 != null) 'inet6-address': ['${o.tunV6}/126'],
   };
 
   final dns = cfg['dns'] is Map ? Map<String, Object?>.from(cfg['dns'] as Map) : <String, Object?>{};
