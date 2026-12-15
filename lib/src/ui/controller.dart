@@ -1161,28 +1161,37 @@ class AppController extends ChangeNotifier {
     return OfflineConfig.tcpPing(e.host, e.port);
   }
 
-  /// Перемерить пинг всех вариантов группы.
-  Future<void> pingGroup(String group) async {
-    final g = proxies[group];
-    if (g == null || g.all.isEmpty) return;
-    if (!running) {
-      await Future.wait([for (final m in g.all) ping(m)]);
-      return;
-    }
-    pinging.addAll(g.all);
+  /// Перемерить пинг всех вариантов группы. Тем же замером, что и один
+  /// сервер, и не больше трёх одновременно. Раньше с VPN группа мерилась одним
+  /// запросом ядра (/group/…/delay): он проверяет все серверы разом, десятки
+  /// TLS-рукопожатий одновременно, и пинг выходил в разы больше, чем при
+  /// замере одного сервера (200–300 мс против 10–20).
+  Future<void> pingGroup(String group) => pingAll([group]);
+
+  /// Пинг всех вариантов нескольких групп: общий сервер меряется один раз.
+  Future<void> pingAll(Iterable<String> groups) async {
+    final todo = <String>{
+      for (final group in groups)
+        for (final m in proxies[group]?.all ?? const <String>[])
+          if (!pinging.contains(m)) m,
+    }.toList();
+    if (todo.isEmpty) return;
+    pinging.addAll(todo);
     notifyListeners();
-    try {
-      final d = await api!.groupDelay(group);
-      for (final m in g.all) {
-        final v = d[m];
-        pings[m] = v == null || v <= 0 ? null : v;
+    var next = 0;
+    Future<void> worker() async {
+      while (next < todo.length) {
+        final m = todo[next++];
+        try {
+          pings[m] = await _measure(m);
+        } finally {
+          pinging.remove(m);
+          notifyListeners();
+        }
       }
-    } on Exception {
-      // оставим прежние значения
-    } finally {
-      pinging.removeAll(g.all);
-      notifyListeners();
     }
+
+    await Future.wait([for (var i = 0; i < 3; i++) worker()]);
   }
 
   /// Главная группа выбора сервера: первая видимая в шаблоне.

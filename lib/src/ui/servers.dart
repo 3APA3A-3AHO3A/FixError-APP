@@ -40,9 +40,7 @@ class _ServersTabState extends State<ServersTab> {
                   ? null
                   : () {
                       HapticFeedback.lightImpact();
-                      for (final g in groups) {
-                        app.pingGroup(g.name);
-                      }
+                      app.pingAll([for (final g in groups) g.name]);
                     },
             ),
           ],

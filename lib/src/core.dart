@@ -280,22 +280,6 @@ class CoreApi {
     return {for (final e in m.entries) e.key as String: ProxyNode.fromJson(e.key as String, e.value as Map)};
   }
 
-  /// Проверка задержки всех вариантов группы: имя → мс.
-  Future<Map<String, int>> groupDelay(String group) async {
-    final r = await http
-        .get(
-          _u(
-            '/group/${Uri.encodeComponent(group)}/delay'
-            '?url=${Uri.encodeQueryComponent(testUrl)}&timeout=$timeoutMs',
-          ),
-          headers: _h,
-        )
-        .timeout(Duration(milliseconds: timeoutMs + 10000));
-    if (r.statusCode != 200) return const {};
-    final m = jsonDecode(utf8.decode(r.bodyBytes)) as Map;
-    return {for (final e in m.entries) e.key as String: (e.value as num).toInt()};
-  }
-
   /// Скорость: поток {up, down} байт в секунду раз в секунду.
   Stream<({int up, int down})> traffic() async* {
     final c = http.Client();
