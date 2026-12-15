@@ -192,7 +192,14 @@ class _HomePageState extends State<HomePage> {
                   child: _tab == 0
                       ? Padding(
                           padding: const EdgeInsets.only(bottom: Sp.md),
-                          child: ConnectButton(app: app),
+                          // Проявляется вместе с Главной, а не поверх уходящей вкладки.
+                          child: TweenAnimationBuilder<double>(
+                            tween: Tween(begin: 0, end: 1),
+                            duration: const Duration(milliseconds: 320),
+                            curve: const Interval(0.4, 1, curve: Curves.easeOutCubic),
+                            builder: (_, v, child) => Opacity(opacity: v, child: child),
+                            child: ConnectButton(app: app),
+                          ),
                         )
                       : const SizedBox(width: double.infinity),
                 ),
