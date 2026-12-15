@@ -234,7 +234,8 @@ class AppController extends ChangeNotifier {
   Future<void> setSniffer(bool v) => _setCore('sniffer', v);
 
   /// gvisor, system, mixed.
-  String get stack => _pref<String>('stack') ?? 'gvisor';
+  /// На Android только gVisor (system и mixed там не пропускают трафик, см. настройки).
+  String get stack => Platform.isAndroid ? 'gvisor' : _pref<String>('stack') ?? 'gvisor';
   Future<void> setStack(String v) => _setCore('stack', v);
 
   bool get ipv6 => _pref<bool>('ipv6') ?? false;
