@@ -1315,3 +1315,12 @@ String agoShort(DateTime? t) {
   if (d.inDays < 1) return '${d.inHours} ч';
   return '${d.inDays} дн';
 }
+
+/// Нижний лист по высоте содержимого: на маленьких экранах не обрезается снизу
+/// (обычный лист ограничен 9/16 экрана), а прокручивается.
+Future<T?> fxSheet<T>(BuildContext context, {required WidgetBuilder builder}) => showModalBottomSheet<T>(
+  context: context,
+  useSafeArea: true,
+  isScrollControlled: true,
+  builder: (ctx) => SafeArea(top: false, child: SingleChildScrollView(child: builder(ctx))),
+);

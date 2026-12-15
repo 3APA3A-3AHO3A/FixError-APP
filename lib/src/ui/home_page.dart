@@ -50,9 +50,8 @@ class _HomePageState extends State<HomePage> {
     app.pendingLink = null;
     final host = Uri.tryParse(url)?.host ?? url;
     final same = url == app.subscriptionUrl;
-    final ok = await showModalBottomSheet<bool>(
-      context: context,
-      useSafeArea: true,
+    final ok = await fxSheet<bool>(
+      context,
       builder: (ctx) {
         final c = ctx.fx;
         return Padding(
@@ -577,9 +576,8 @@ class ProviderPanel extends StatelessWidget {
     ];
   }
 
-  static Future<void> _more(BuildContext context, List<ProviderLink> links) => showModalBottomSheet<void>(
-    context: context,
-    useSafeArea: true,
+  static Future<void> _more(BuildContext context, List<ProviderLink> links) => fxSheet<void>(
+    context,
     builder: (ctx) => Padding(
       padding: const EdgeInsets.fromLTRB(Sp.lg, 0, Sp.lg, Sp.xl),
       child: Group(

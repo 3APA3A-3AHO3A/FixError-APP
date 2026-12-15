@@ -23,9 +23,8 @@ Widget _live(AppController app, Widget Function() build) =>
 
 /// Выбор из списка в нижнем листе.
 Future<T?> pickSheet<T>(BuildContext context, String title, List<(T, String)> items, T current) {
-  return showModalBottomSheet<T>(
-    context: context,
-    useSafeArea: true,
+  return fxSheet<T>(
+    context,
     builder: (ctx) {
       final c = ctx.fx;
       return Padding(
@@ -207,9 +206,8 @@ class SettingsTab extends StatelessWidget {
   static const docsUrl = 'https://fixerror-app.gitbook.io/docs';
 
   void _about(BuildContext context) {
-    showModalBottomSheet<void>(
-      context: context,
-      useSafeArea: true,
+    fxSheet<void>(
+      context,
       builder: (ctx) {
         final c = ctx.fx;
         return Padding(
