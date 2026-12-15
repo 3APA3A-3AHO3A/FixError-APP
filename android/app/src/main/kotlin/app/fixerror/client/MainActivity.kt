@@ -6,6 +6,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.VpnService
 import android.os.Build
+import android.provider.Settings
+import java.security.MessageDigest
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -28,7 +30,7 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "paths" -> {
                     val home = FixVpnService.coreHome(this)
-                    result.success(mapOf("home" to home.path, "log" to "${home.path}/core.log"))
+                    result.success(mapOf("home" to home.path, "log" to "${home.path}/core.log", "device" to deviceId()))
                 }
                 "prepare" -> {
                     val intent = VpnService.prepare(this)
@@ -157,5 +159,18 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val REQ_VPN = 1
         private const val REQ_NOTIFY = 2
+    }
+
+    /**
+     * Постоянный идентификатор устройства для лимита устройств у провайдера.
+     * ANDROID_ID не меняется при переустановке приложения (Android 8+: свой для
+     * каждого ключа подписи и пользователя), поэтому переустановка не занимает
+     * новое место в лимите. Наружу уходит только хэш.
+     */
+    private fun deviceId(): String {
+        val id = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: return ""
+        if (id.isEmpty() || id == "9774d56d682e549c") return ""
+        val d = MessageDigest.getInstance("SHA-256").digest("fixerror-hwid:$id".toByteArray())
+        return d.take(16).joinToString("") { "%02x".format(it) }
     }
 }

@@ -9,9 +9,10 @@ import 'package:http/http.dart' as http;
 class CoreChannel {
   static const _ch = MethodChannel('fixerror/core');
 
-  static Future<({String home, String log})> paths() async {
+  static Future<({String home, String log, String? device})> paths() async {
     final m = await _ch.invokeMapMethod<String, String>('paths');
-    return (home: m!['home']!, log: m['log']!);
+    final d = m!['device'];
+    return (home: m['home']!, log: m['log']!, device: d == null || d.isEmpty ? null : d);
   }
 
   static Future<bool> prepare() async => await _ch.invokeMethod<bool>('prepare') ?? false;
@@ -72,8 +73,11 @@ class SplitTunnel {
 
 /// Постоянные данные приложения в его папке: HWID и секрет управления ядром.
 class LocalState {
-  LocalState(this.home);
+  LocalState(this.home, {this.deviceId});
   final String home;
+
+  /// Постоянный id устройства от системы (хэш ANDROID_ID); null — нет.
+  final String? deviceId;
 
   String _read(String name, String Function() create) {
     final f = File('$home/$name');
@@ -92,7 +96,9 @@ class LocalState {
   }
 
   /// Идентификатор устройства для лимита устройств у провайдера (x-hwid).
-  String get hwid => _read('hwid', () => _hex(16));
+  /// Уже выданный сохраняется (провайдер его знает); новый берётся из системного
+  /// id устройства, чтобы переустановка приложения не занимала новое место в лимите.
+  String get hwid => _read('hwid', () => deviceId ?? _hex(16));
   String get secret => _read('secret', () => _hex(24));
   // ───────── Профили (подписки) ─────────
   // profiles.json: {"active": id, "items": [{"id", "url", "info"}]}.

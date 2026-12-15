@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:fixerror/src/core.dart';
 import 'package:fixerror/src/offline.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -73,5 +76,13 @@ proxy-groups:
     expect(OfflineConfig.parse(y, last: {'Авто': 'B'}).proxies['Авто']!.now, 'B');
     expect(OfflineConfig.parse(y, last: {'Авто': 'Нет такого'}).proxies['Авто']!.now, 'A');
     expect(OfflineConfig.parse(y, selected: {'Авто': 'A'}, last: {'Авто': 'B'}).proxies['Авто']!.now, 'A');
+  });
+
+  test('HWID: новый берётся из id устройства, выданный раньше не меняется', () {
+    final d = Directory.systemTemp.createTempSync('fxhw').path;
+    expect(LocalState(d, deviceId: 'dev1').hwid, 'dev1');
+    expect(LocalState(d, deviceId: 'dev2').hwid, 'dev1');
+    final e = Directory.systemTemp.createTempSync('fxhw').path;
+    expect(LocalState(e).hwid, hasLength(32));
   });
 }

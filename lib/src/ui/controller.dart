@@ -515,7 +515,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> init() async {
     final p = await CoreChannel.paths();
-    local = LocalState(p.home);
+    local = LocalState(p.home, deviceId: p.device);
     logPath = p.log;
     final saved = local!.subscriptionInfo; // заодно переносит старую подписку в профили
     if (saved != null) info = SubscriptionInfo.fromJson(saved);
