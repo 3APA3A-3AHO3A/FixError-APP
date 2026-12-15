@@ -202,12 +202,6 @@ class AppController extends ChangeNotifier {
   /// Сама обновляется только сборка из CI на Android.
   bool get canSelfUpdate => Platform.isAndroid && appBuild > 0;
 
-  /// Показывать карточку: есть новая версия и её не отложили.
-  bool get showAppUpdate => appUpdate != null && (_pref<num>('updateSkip'))?.toInt() != appUpdate!.build;
-  void skipAppUpdate() {
-    if (appUpdate != null) _setPref('updateSkip', appUpdate!.build);
-  }
-
   void _autoCheckAppUpdate() {
     if (!canSelfUpdate || updateChecking || updateProgress != null) return;
     final now = DateTime.now();

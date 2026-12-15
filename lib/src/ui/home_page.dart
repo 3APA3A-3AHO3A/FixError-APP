@@ -389,7 +389,7 @@ class HomeTab extends StatelessWidget {
             child: RenewCard(app: app),
           ),
         ],
-        if (app.showAppUpdate) ...[
+        if (app.appUpdate != null) ...[
           const SizedBox(height: Sp.md),
           Appear(
             enabled: anim,
@@ -1348,7 +1348,7 @@ class RenewCard extends StatelessWidget {
   }
 }
 
-/// Вышла новая версия приложения: скачать и установить.
+/// Вышла новая версия приложения: одна строка и кнопка установки.
 class UpdateCard extends StatelessWidget {
   const UpdateCard({super.key, required this.app});
   final AppController app;
@@ -1356,13 +1356,10 @@ class UpdateCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.fx;
-    final u = app.appUpdate;
-    if (u == null) return const SizedBox.shrink();
     final p = app.updateProgress;
     final note = app.updateNote;
-    final notes = u.notes.trim();
     return FxCard(
-      padding: const EdgeInsets.all(Sp.lg),
+      padding: const EdgeInsets.fromLTRB(Sp.lg, Sp.md, Sp.md, Sp.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1376,45 +1373,16 @@ class UpdateCard extends StatelessWidget {
                   style: Tx.body.copyWith(color: c.text, fontWeight: FontWeight.w600),
                 ),
               ),
+              Btn(
+                p == null ? 'Установить' : '${(p * 100).round()}%',
+                kind: BtnKind.primary,
+                height: 36,
+                busy: p != null,
+                onTap: p == null ? app.installAppUpdate : null,
+              ),
             ],
           ),
-          const SizedBox(height: Sp.xs),
-          Text(
-            notes.isEmpty ? AppController.updateTitle(u) : '${AppController.updateTitle(u)}. $notes',
-            maxLines: 4,
-            overflow: TextOverflow.ellipsis,
-            style: Tx.sub.copyWith(color: c.muted),
-          ),
-          if (p != null) ...[
-            const SizedBox(height: Sp.md),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(Rad.pill),
-              child: LinearProgressIndicator(
-                value: p <= 0 ? null : p,
-                minHeight: 6,
-                color: c.accent,
-                backgroundColor: c.raised,
-              ),
-            ),
-          ],
-          if (note != null) ...[const SizedBox(height: Sp.sm), Text(note, style: Tx.sub.copyWith(color: c.text))],
-          const SizedBox(height: Sp.md),
-          Row(
-            children: [
-              Expanded(
-                child: Btn(
-                  p == null ? 'Обновить' : (p >= 1 ? 'Устанавливаем…' : 'Скачиваем ${(p * 100).round()}%'),
-                  icon: Lu.download,
-                  kind: BtnKind.primary,
-                  expand: true,
-                  busy: p != null,
-                  onTap: p == null ? app.installAppUpdate : null,
-                ),
-              ),
-              const SizedBox(width: Sp.sm),
-              Btn('Позже', kind: BtnKind.ghost, onTap: p == null ? app.skipAppUpdate : null),
-            ],
-          ),
+          if (note != null) ...[const SizedBox(height: Sp.xs), Text(note, style: Tx.sub.copyWith(color: c.muted))],
         ],
       ),
     );

@@ -19,6 +19,9 @@ for abi in arm64-v8a armeabi-v7a x86_64; do
   json=$(jq --arg abi "$abi" --arg name "$name" --arg sha "$sha" --argjson size "$size" \
     '.[$abi] = {name: $name, sha256: $sha, size: $size}' <<<"$json")
 done
+# Универсальный APK — для ручной установки; приложение берёт файл своей архитектуры.
+mv app-release.apk "$prefix.apk"
+apks+=("$prefix.apk")
 jq -n --argjson build "$build" --arg version "$version" --arg tag "$tag" \
   --arg channel "$channel" --arg notes "$notes" --argjson apks "$json" \
   '{build: $build, version: $version, tag: $tag, channel: $channel, notes: $notes, apks: $apks}' > update.json
