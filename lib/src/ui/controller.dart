@@ -12,6 +12,7 @@ import '../news.dart';
 import '../offline.dart';
 import '../policy.dart';
 import '../subscription.dart';
+import 'widgets.dart' show bytes, daysWord;
 
 /// Порт управления ядром на 127.0.0.1.
 const controllerPort = 19090;
@@ -568,14 +569,40 @@ class AppController extends ChangeNotifier {
     return exp == null ? null : (exp.difference(DateTime.now().toUtc()).inHours / 24).ceil();
   }
 
-  /// Временная кнопка «Пополнить баланс»: за fixerror-topup-days до конца.
-  ({String text, String url})? get topup {
+  /// Окно «скоро закончится»: подписка (fixerror-topup-days, по умолчанию 3 дня)
+  /// или трафик (fixerror-traffic-left, по умолчанию 10 %). Пороги задаёт провайдер,
+  /// 0 выключает. Без ссылки на оплату окна нет.
+  ({String title, String text, String button, String url, bool traffic})? get renewAlert {
     final p = policy;
-    final days = p.topupDays;
+    final i = info;
+    final payUrl = p.topupUrl ?? p.renewUrl;
     final left = daysLeft;
-    final url = p.topupUrl ?? p.renewUrl;
-    if (days == null || left == null || url == null || left > days) return null;
-    return (text: p.topupText ?? 'Пополнить баланс', url: url);
+    final days = p.topupDays ?? 3;
+    final byDays = payUrl != null && left != null && days > 0 && left <= days;
+    final total = i?.total ?? 0;
+    final rest = total > 0 ? (total - (i?.used ?? 0)).clamp(0, total) : null;
+    final thr = total > 0 ? trafficThreshold(p.trafficLeft ?? '10%', total) : null;
+    final trafficUrl = p.trafficUrl ?? payUrl;
+    final byTraffic = trafficUrl != null && rest != null && thr != null && thr > 0 && rest <= thr;
+    ({String title, String text, String button, String url, bool traffic}) daysAlert() => (
+      title: left! <= 0 ? 'Подписка закончилась' : 'Подписка скоро закончится',
+      text: left <= 0 ? 'Продлите её, чтобы VPN снова работал.' : 'Осталось ${daysWord(left)}.',
+      button: p.topupText ?? 'Пополнить баланс',
+      url: payUrl!,
+      traffic: false,
+    );
+    ({String title, String text, String button, String url, bool traffic}) trafficAlert() => (
+      title: rest! <= 0 ? 'Трафик закончился' : 'Заканчивается трафик',
+      text: 'Осталось ${bytes(rest)} из ${bytes(total)}.',
+      button: p.trafficText ?? 'Купить трафик',
+      url: trafficUrl!,
+      traffic: true,
+    );
+    if (byDays && left <= 0) return daysAlert();
+    if (byTraffic && rest <= 0) return trafficAlert();
+    if (byDays) return daysAlert();
+    if (byTraffic) return trafficAlert();
+    return null;
   }
 
   /// Запуск запрошен, а служба ещё не отчиталась: без этого между «Подключение»

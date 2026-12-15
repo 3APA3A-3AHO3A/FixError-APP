@@ -382,6 +382,13 @@ class HomeTab extends StatelessWidget {
           enabled: anim,
           child: ProviderPanel(app: app),
         ),
+        if (app.renewAlert != null) ...[
+          const SizedBox(height: Sp.md),
+          Appear(
+            enabled: anim,
+            child: RenewCard(app: app),
+          ),
+        ],
         const SizedBox(height: Sp.md),
         Appear(
           index: 1,
@@ -539,18 +546,16 @@ class ProviderPanel extends StatelessWidget {
   static List<Widget> _chips(BuildContext context, AppController app) {
     final info = app.info;
     final p = app.policy;
-    final topup = app.topup;
-    final left = app.daysLeft;
+    final alert = app.renewAlert;
     final all = <ProviderLink>[
-      if (topup != null)
-        ProviderLink(topup.text, topup.url, Lu.wallet, primary: true)
-      else if (p.renewUrl != null && left != null && left <= 7)
-        ProviderLink('Продлить', p.renewUrl!, Lu.creditCard, primary: true),
       if (info?.webPage != null) ProviderLink('Кабинет', info!.webPage!, Lu.circleUserRound),
       if (info?.supportUrl != null) ProviderLink('Поддержка', info!.supportUrl!, Lu.headphones),
       for (final b in p.buttons) ProviderLink(b.text, b.url, b.icon == null ? linkIcon(b.url) : buttonIcon(b.icon)),
     ];
-    final links = dedupeLinks(all);
+    // Ссылка оплаты уже есть в окне «скоро закончится» — второй такой кнопки не нужно.
+    final links = dedupeLinks([if (alert != null) ProviderLink(alert.button, alert.url, Lu.wallet), ...all])
+        .skip(alert != null ? 1 : 0)
+        .toList();
     final shown = links.length <= _visible ? links : links.take(_visible - 1).toList();
     final rest = links.skip(shown.length).toList();
     return [
@@ -595,7 +600,7 @@ class ProviderPanel extends StatelessWidget {
     final announce = (info?.announce?.trim().isNotEmpty ?? false) ? info!.announce!.trim() : p.description;
     final profiles = app.profiles;
     final active = profiles.indexWhere((e) => e.id == app.activeProfileId);
-    final daysColor = left == null ? c.muted : (left <= 3 ? c.bad : (left <= 7 ? c.warn : c.muted));
+    final daysColor = c.muted;
     final chips = _chips(context, app);
     final meta = [
       if (info?.expire != null) 'до ${dateRu(info!.expire!.toLocal()).substring(0, 5)}',
@@ -1280,6 +1285,43 @@ class _OnboardingPageState extends State<OnboardingPage> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Окно «скоро закончится»: срок подписки или трафик. Пороги задаёт провайдер.
+class RenewCard extends StatelessWidget {
+  const RenewCard({super.key, required this.app});
+  final AppController app;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.fx;
+    final a = app.renewAlert;
+    if (a == null) return const SizedBox.shrink();
+    return FxCard(
+      padding: const EdgeInsets.all(Sp.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(a.traffic ? Lu.activity : Lu.clock, size: 20, color: c.accent),
+              const SizedBox(width: Sp.sm),
+              Expanded(
+                child: Text(
+                  a.title,
+                  style: Tx.body.copyWith(color: c.text, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: Sp.xs),
+          Text(a.text, style: Tx.sub.copyWith(color: c.muted)),
+          const SizedBox(height: Sp.md),
+          Btn(a.button, icon: Lu.wallet, kind: BtnKind.primary, expand: true, onTap: () => openUrl(a.url)),
+        ],
       ),
     );
   }
