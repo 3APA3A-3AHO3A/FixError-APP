@@ -251,7 +251,10 @@ class NavBar extends StatelessWidget {
                 top: 0,
                 bottom: 0,
                 child: Container(
-                  decoration: BoxDecoration(color: c.raised, borderRadius: BorderRadius.circular(Rad.pill)),
+                  decoration: BoxDecoration(
+                    color: c.accent.withValues(alpha: c.dark ? 0.14 : 0.12),
+                    borderRadius: BorderRadius.circular(Rad.pill),
+                  ),
                 ),
               ),
               Positioned.fill(
@@ -269,13 +272,13 @@ class NavBar extends StatelessWidget {
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(items[i].$1, size: 19, color: i == index ? c.text : c.muted),
+                                Icon(items[i].$1, size: 19, color: i == index ? c.accent : c.muted),
                                 const SizedBox(width: Sp.sm),
                                 Flexible(
                                   child: AnimatedDefaultTextStyle(
                                     duration: Dur.fast,
                                     style: Tx.sub.copyWith(
-                                      color: i == index ? c.text : c.muted,
+                                      color: i == index ? c.accent : c.muted,
                                       fontWeight: i == index ? FontWeight.w600 : FontWeight.w500,
                                     ),
                                     child: Text(items[i].$2, maxLines: 1, overflow: TextOverflow.fade, softWrap: false),
@@ -434,42 +437,44 @@ class _TopBar extends StatelessWidget {
       height: 48,
       child: Row(
         children: [
-          Flexible(
-            child: AnimatedContainer(
-              duration: Dur.base,
-              height: 36,
-              padding: const EdgeInsets.fromLTRB(Sp.xs, 0, Sp.md + 2, 0),
-              decoration: BoxDecoration(
-                color: c.surface,
-                borderRadius: BorderRadius.circular(Rad.pill),
-                boxShadow: c.cardShadow,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Пульсирует только во время подключения: постоянная анимация
-                  // заставляла перерисовывать экран 60 раз в секунду и тратила батарею.
-                  RepaintBoundary(
-                    child: Pulse(color: color, active: p == 'connecting', size: 7),
-                  ),
-                  const SizedBox(width: 2),
-                  Flexible(
-                    child: AnimatedSwitcher(
-                      duration: Dur.fast,
-                      child: Text(
-                        text,
-                        key: ValueKey(p),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Tx.num.copyWith(color: p == 'off' ? c.muted : c.text, fontWeight: FontWeight.w500),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: AnimatedContainer(
+                duration: Dur.base,
+                height: 36,
+                padding: const EdgeInsets.fromLTRB(Sp.xs, 0, Sp.md + 2, 0),
+                decoration: BoxDecoration(
+                  color: c.surface,
+                  borderRadius: BorderRadius.circular(Rad.pill),
+                  boxShadow: c.cardShadow,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Пульсирует только во время подключения: постоянная анимация
+                    // заставляла перерисовывать экран 60 раз в секунду и тратила батарею.
+                    RepaintBoundary(
+                      child: Pulse(color: color, active: p == 'connecting', size: 7),
+                    ),
+                    const SizedBox(width: 2),
+                    Flexible(
+                      child: AnimatedSwitcher(
+                        duration: Dur.fast,
+                        child: Text(
+                          text,
+                          key: ValueKey(p),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Tx.num.copyWith(color: p == 'off' ? c.muted : c.text, fontWeight: FontWeight.w500),
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
-          const Spacer(),
           if (hasNews)
             CircleBtn(icon: Lu.bell, tooltip: 'Объявления', dot: unread > 0, onTap: () => showNews(context, app)),
           if (app.shows('profiles') && app.can('profiles'))

@@ -144,12 +144,20 @@ class IconBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.fx;
-    return Container(
+    // Без подложки: плашка внутри карточки выглядела «блоком в блоке».
+    // Цвет — акцент темы, чтобы выбор акцента был виден по всему приложению.
+    final box = bg;
+    return SizedBox(
       width: size,
       height: size,
-      decoration: BoxDecoration(color: bg ?? c.raised, borderRadius: BorderRadius.circular(size * 0.3)),
-      alignment: Alignment.center,
-      child: Icon(icon, size: iconSize ?? size * 0.5, color: color ?? c.muted),
+      child: DecoratedBox(
+        decoration: box == null
+            ? const BoxDecoration()
+            : BoxDecoration(color: box, borderRadius: BorderRadius.circular(size * 0.3)),
+        child: Center(
+          child: Icon(icon, size: iconSize ?? size * 0.6, color: color ?? c.accent),
+        ),
+      ),
     );
   }
 }
@@ -398,7 +406,7 @@ class SectionLabel extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: Sp.xs),
                 child: Text(
                   action!,
-                  style: Tx.sub.copyWith(color: c.muted, fontWeight: FontWeight.w500),
+                  style: Tx.sub.copyWith(color: c.accent, fontWeight: FontWeight.w500),
                 ),
               ),
             ),
@@ -1042,8 +1050,8 @@ class GroupIcon extends StatelessWidget {
     final c = context.fx;
     final cc = countryCode(name);
     final fallback = cc != null
-        ? Flag(cc, size: size * 0.6)
-        : Icon(groupIconFor(name), size: size * 0.48, color: c.text);
+        ? Flag(cc, size: size * 0.7)
+        : Icon(groupIconFor(name), size: size * 0.6, color: c.accent);
     final u = url;
     Widget child = fallback;
     if (u != null && u.startsWith('https://')) {
@@ -1058,21 +1066,20 @@ class GroupIcon extends StatelessWidget {
                 // одним цветом и превращается в сплошной прямоугольник.
                 return SvgPicture.string(
                   text,
-                  width: size * 0.5,
-                  height: size * 0.5,
-                  colorFilter: svgIsMono(text) ? ColorFilter.mode(c.text, BlendMode.srcIn) : null,
+                  width: size * 0.6,
+                  height: size * 0.6,
+                  colorFilter: svgIsMono(text) ? ColorFilter.mode(c.accent, BlendMode.srcIn) : null,
                   errorBuilder: (_, _, _) => fallback,
                 );
               },
             )
-          : Image.network(u, width: size * 0.5, height: size * 0.5, errorBuilder: (_, _, _) => fallback);
+          : Image.network(u, width: size * 0.6, height: size * 0.6, errorBuilder: (_, _, _) => fallback);
     }
-    return Container(
+    // Без подложки внутри карточки: иконка или флаг прямо на поверхности.
+    return SizedBox(
       width: size,
       height: size,
-      decoration: BoxDecoration(color: c.raised, borderRadius: BorderRadius.circular(size * 0.32)),
-      alignment: Alignment.center,
-      child: child,
+      child: Center(child: child),
     );
   }
 }
