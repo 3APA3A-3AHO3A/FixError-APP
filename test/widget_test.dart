@@ -4,6 +4,7 @@ import 'package:fixerror/src/news.dart';
 import 'package:fixerror/src/policy.dart';
 import 'package:fixerror/src/subscription.dart';
 import 'package:fixerror/src/ui/controller.dart';
+import 'package:fixerror/src/ui/home_page.dart';
 import 'package:fixerror/src/ui/widgets.dart';
 import 'package:flutter/widgets.dart' show IconData;
 import 'package:http/http.dart' as http;
@@ -227,5 +228,12 @@ void main() {
     expect(svgIsMono('<svg><path fill="#000" d=""/><path fill="#000" d=""/></svg>'), isTrue);
     expect(svgIsMono('<svg><path stroke="currentColor" fill="none"/></svg>'), isTrue);
     expect(svgIsMono('<svg><rect fill="#fff"/><rect fill="#0039a6"/><rect fill="#d52b1e"/></svg>'), isFalse);
+  });
+
+  test('planLine: без повтора имени сервиса', () {
+    expect(planLine('FixErrorVPN', 'FixErrorVPN ID: 3467'), 'ID: 3467');
+    expect(planLine('FixErrorVPN', 'FixErrorVPN'), isNull);
+    expect(planLine('Example VPN', 'Премиум'), 'Премиум');
+    expect(planLine(null, 'Премиум'), isNull);
   });
 }

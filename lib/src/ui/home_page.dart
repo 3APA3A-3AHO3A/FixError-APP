@@ -594,7 +594,7 @@ class ProviderPanel extends StatelessWidget {
     final profiles = app.profiles;
     final active = profiles.indexWhere((e) => e.id == app.activeProfileId);
     final daysColor = left == null ? c.muted : (left <= 3 ? c.bad : (left <= 7 ? c.warn : c.muted));
-    final plan = p.brandName != null && info?.title != null && info!.title != p.brandName ? info.title! : null;
+    final plan = planLine(p.brandName, info?.title);
     final chips = _chips(context, app);
     final meta = [
       if (info?.expire != null) 'до ${dateRu(info!.expire!.toLocal()).substring(0, 5)}',
@@ -1283,4 +1283,15 @@ class _OnboardingPageState extends State<OnboardingPage> {
       ),
     );
   }
+}
+
+/// Вторая строка карточки подписки: название профиля без повтора имени сервиса.
+/// «FixErrorVPN» + «FixErrorVPN ID: 3467» → «ID: 3467».
+String? planLine(String? brand, String? title) {
+  if (brand == null || title == null) return null;
+  var t = title.trim();
+  if (t.toLowerCase().startsWith(brand.toLowerCase())) {
+    t = t.substring(brand.length).replaceFirst(RegExp(r'^[\s·|:—–-]+'), '');
+  }
+  return t.isEmpty ? null : t;
 }
