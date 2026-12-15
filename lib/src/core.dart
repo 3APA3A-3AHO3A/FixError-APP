@@ -277,6 +277,8 @@ const apiSocketName = 'api.sock';
 
 /// REST API ядра (external-controller-unix): unix-сокет в папке приложения,
 /// а не порт на 127.0.0.1, который видят и сканируют другие приложения.
+/// Секрет ядро на сокете не проверяет: доступ закрыт правами папки
+/// (личная папка приложения, на Android ещё и SELinux).
 class CoreApi {
   CoreApi(this.socket, this.secret, {String? testUrl, this.timeoutMs = 5000}) : testUrl = testUrl ?? _testUrl;
 

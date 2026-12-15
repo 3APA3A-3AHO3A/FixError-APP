@@ -38,8 +38,17 @@ class FixVpnService : VpnService() {
         @Volatile var since: Long = 0
             private set
 
+        /**
+         * Папка ядра. Только для владельца: в ней сокет управления ядром,
+         * который пускает без секрета (доступ к нему — правами папки).
+         */
         fun coreHome(service: android.content.Context): File =
-            File(service.filesDir, "core").apply { mkdirs() }
+            File(service.filesDir, "core").apply {
+                mkdirs()
+                setReadable(false, false); setReadable(true, true)
+                setWritable(false, false); setWritable(true, true)
+                setExecutable(false, false); setExecutable(true, true)
+            }
     }
 
     private var tun: ParcelFileDescriptor? = null
