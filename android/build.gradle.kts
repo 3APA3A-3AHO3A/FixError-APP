@@ -1,7 +1,10 @@
 allprojects {
     repositories {
-        google()
-        mavenCentral()
+        // Движок Flutter (io.flutter) лежит только в своём репозитории, который
+        // добавляет плагин Flutter. Не спрашиваем его у Google и Maven Central:
+        // Maven Central при нагрузке отвечает 429, и сборка падала на этом.
+        google { content { excludeGroupByRegex("io\\.flutter.*") } }
+        mavenCentral { content { excludeGroupByRegex("io\\.flutter.*") } }
     }
 }
 
