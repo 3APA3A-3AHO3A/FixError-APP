@@ -1,0 +1,31 @@
+<!-- Windows Sandbox для проверки FixError: одноразовая Windows, всё стирается
+     при закрытии окна. С ПК видна только папка D:\VPN\tmp\sandbox (только
+     чтение): в ней FixError-Setup.exe, install.ps1 и, по желанию, sub.txt
+     со ссылкой на подписку. Журналы — через D:\VPN\tmp\sandbox-out
+     (запись). Буфер обмена и видеокарта ПК внутрь не передаются. -->
+<Configuration>
+  <VGpu>Disable</VGpu>
+  <Networking>Default</Networking>
+  <ClipboardRedirection>Disable</ClipboardRedirection>
+  <AudioInput>Disable</AudioInput>
+  <VideoInput>Disable</VideoInput>
+  <PrinterRedirection>Disable</PrinterRedirection>
+  <MemoryInMB>4096</MemoryInMB>
+  <MappedFolders>
+    <MappedFolder>
+      <HostFolder>D:\VPN\tmp\sandbox</HostFolder>
+      <SandboxFolder>C:\fixerror</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+    <!-- Сюда (C:\fixerror-out) можно скопировать журналы из песочницы:
+         буфер обмена выключен. Папку D:\VPN\tmp\sandbox-out создать заранее. -->
+    <MappedFolder>
+      <HostFolder>D:\VPN\tmp\sandbox-out</HostFolder>
+      <SandboxFolder>C:\fixerror-out</SandboxFolder>
+      <ReadOnly>false</ReadOnly>
+    </MappedFolder>
+  </MappedFolders>
+  <LogonCommand>
+    <Command>powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\fixerror\install.ps1</Command>
+  </LogonCommand>
+</Configuration>

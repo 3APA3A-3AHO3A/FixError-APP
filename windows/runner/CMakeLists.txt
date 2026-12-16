@@ -33,7 +33,13 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # Add dependency libraries and include directories. Add any application-specific
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
-target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
+target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib" "wininet.lib")
+# Русские строки в исходниках (меню трея) — в UTF-8.
+target_compile_options(${BINARY_NAME} PRIVATE /utf-8)
+# TUN-адаптер, маршруты и фильтры от утечек DNS ставит ядро, а для этого нужны
+# права администратора: Windows спрашивает их при запуске (UAC). Автозапуск
+# идёт через Планировщик задач и окна UAC не показывает.
+target_link_options(${BINARY_NAME} PRIVATE "/MANIFESTUAC:level='requireAdministrator' uiAccess='false'")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.

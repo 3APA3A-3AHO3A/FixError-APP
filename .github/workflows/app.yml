@@ -104,6 +104,67 @@ jobs:
           path: build/app/outputs/flutter-apk/app*-release.apk
           retention-days: 14
 
+  # Windows: fixerror.exe + ядро prizrak.exe, установщик Inno Setup и
+  # переносная версия (zip). Без подписи кода (решение владельца).
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Ядро
+        shell: bash
+        run: tool/fetch-core.sh windows
+      - name: Сборка
+        shell: bash
+        run: |
+          set -euo pipefail
+          channel=test version=0.1.0
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            channel=stable version=${GITHUB_REF_NAME#v}
+          fi
+          echo "FX_VERSION=$version" >> "$GITHUB_ENV"
+          flutter build windows --release --build-number=$GITHUB_RUN_NUMBER --build-name="$version" \
+            --dart-define=FX_BUILD=$GITHUB_RUN_NUMBER \
+            --dart-define=FX_CHANNEL="$channel" --dart-define=FX_VERSION="$version"
+          ls -la build/windows/x64/runner/Release
+          test -f build/windows/x64/runner/Release/prizrak.exe
+          test -f build/windows/x64/runner/Release/fixerror.exe
+          for d in msvcp140.dll vcruntime140.dll vcruntime140_1.dll; do test -f build/windows/x64/runner/Release/$d; done
+      - name: Права администратора в манифесте
+        shell: pwsh
+        run: |
+          $exe = "build\windows\x64\runner\Release\fixerror.exe"
+          $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($exe))
+          if ($text -notmatch "requireAdministrator") { throw "в манифесте нет requireAdministrator" }
+      - name: Установщик
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc /Qp "/DAppVersion=$env:FX_VERSION" "/DAppBuild=$env:GITHUB_RUN_NUMBER" windows\installer\fixerror.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC: $LASTEXITCODE" }
+          Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath build\installer\FixError-portable.zip
+          Get-ChildItem build\installer
+      - name: Установка, запуск, TUN ядра, удаление
+        shell: pwsh
+        run: tool/ci/windows-smoke.ps1 build\installer\FixError-Setup.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fixerror-windows
+          path: |
+            build/installer/FixError-Setup.exe
+            build/installer/FixError-portable.zip
+          retention-days: 14
+
   # Проверка на эмуляторе Android: настоящее приложение, подписка с заглушки
   # (tool/ci/fake_provider.py). Скриншоты экранов — в артефактах запуска.
   emulator:
@@ -211,3 +272,57 @@ jobs:
           version=${GITHUB_REF_NAME#v}
           notes="FixError $version (сборка ${GITHUB_RUN_NUMBER}). FixError.apk — универсальный, подходит всем; arm64 — почти все телефоны, armv7 — старые 32-битные, x86_64 — эмулятор на ПК."
           "$GITHUB_WORKSPACE/tool/publish-android.sh" "v$version" FixError stable "$version" "$notes"
+
+  # Тестовая сборка Windows из main: пред-релиз windows-test в FixError-releases
+  # (рядом update-windows.json для автообновления).
+  windows-test-release:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: [check, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tool
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fixerror-windows
+      - name: Пред-релиз windows-test
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_REPO: 3APA3A-3AHO3A/FixError-releases
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::Секрета RELEASES_TOKEN нет, сборка только в артефактах запуска"
+            exit 0
+          fi
+          notes="Тестовая сборка Windows ${GITHUB_RUN_NUMBER} от $(date -u +%d.%m.%Y). Только для проверки. Setup.exe — установщик (Windows 10/11, x64), portable.zip — без установки. Файл не подписан: в окне SmartScreen нажмите «Подробнее» → «Выполнить в любом случае»."
+          "$GITHUB_WORKSPACE/tool/publish-windows.sh" windows-test FixError-test test 0.1.0 "$notes"
+
+  # Стабильный релиз по тегу vX.Y.Z: файлы Windows добавляются в тот же релиз,
+  # что создала сборка Android (поэтому после неё).
+  windows-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [check, windows, android-release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tool
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fixerror-windows
+      - name: Релиз
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_REPO: 3APA3A-3AHO3A/FixError-releases
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#v}
+          "$GITHUB_WORKSPACE/tool/publish-windows.sh" "v$version" FixError stable "$version" "FixError $version"

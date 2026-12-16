@@ -8,6 +8,7 @@ import 'package:yaml/yaml.dart';
 
 import '../conn_tracker.dart';
 import '../core.dart';
+import '../desktop.dart';
 import '../news.dart';
 import '../offline.dart';
 import '../policy.dart';
@@ -199,8 +200,11 @@ class AppController extends ChangeNotifier {
   List<String> _abis = const [];
   DateTime? _updateTriedAt;
 
-  /// Сама обновляется только сборка из CI на Android.
-  bool get canSelfUpdate => Platform.isAndroid && appBuild > 0;
+  /// Сама обновляется только сборка из CI (Android и Windows).
+  bool get canSelfUpdate => (Platform.isAndroid || Platform.isWindows) && appBuild > 0;
+
+  /// Расширение файла обновления: APK на Android, установщик на Windows.
+  static String get _updExt => Platform.isWindows ? 'exe' : 'apk';
 
   void _autoCheckAppUpdate() {
     if (!canSelfUpdate || updateChecking || updateProgress != null) return;
@@ -226,6 +230,10 @@ class AppController extends ChangeNotifier {
       _setPref('updateCheckedAt', DateTime.now().millisecondsSinceEpoch);
       appUpdate = u.build > appBuild && u.pick(_abis) != null ? u : null;
       return appUpdate == null ? 'У вас последняя версия' : 'Доступна ${updateTitle(appUpdate!)}';
+    } on NoReleaseYet {
+      _setPref('updateCheckedAt', DateTime.now().millisecondsSinceEpoch);
+      appUpdate = null;
+      return 'У вас последняя версия';
     } catch (e) {
       return 'Не удалось проверить обновления: ${netReason(e)}';
     } finally {
@@ -244,7 +252,7 @@ class AppController extends ChangeNotifier {
     if (u == null || l == null || updateProgress != null) return;
     final apk = u.pick(_abis);
     if (apk == null) return;
-    final f = File('${l.home}/update/FixError-${u.build}.apk');
+    final f = File('${l.home}/update/FixError-${u.build}.$_updExt');
     updateNote = null;
     updateProgress = 0;
     notifyListeners();
@@ -357,6 +365,32 @@ class AppController extends ChangeNotifier {
   String get stack => Platform.isAndroid ? 'gvisor' : _pref<String>('stack') ?? 'gvisor';
   Future<void> setStack(String v) => _setCore('stack', v);
 
+  /// Только Windows: tun — весь трафик компьютера, proxy — системный прокси
+  /// (без TUN; через него идут браузеры и программы, которые его учитывают).
+  String get winMode => _pref<String>('winMode') ?? 'tun';
+  Future<void> setWinMode(String v) async {
+    if (v == winMode) return;
+    final was = running || state == 'starting';
+    _setPref('winMode', v);
+    if (was) {
+      // TUN и системный прокси на ходу не переключаются: переподключаемся.
+      await CoreChannel.stop();
+      await connect();
+    } else {
+      await _rebuildConfig(reload: false);
+    }
+  }
+
+  /// Только Windows: запускать вместе с Windows (задача Планировщика).
+  bool autostart = false;
+  Future<void> setAutostart(bool v) async {
+    if (!Platform.isWindows) return;
+    final ok = await DesktopCore.setAutostart(v);
+    autostart = await DesktopCore.autostart();
+    if (!ok) _fail(v ? 'Не удалось включить автозапуск' : 'Не удалось выключить автозапуск');
+    notifyListeners();
+  }
+
   bool get ipv6 => _pref<bool>('ipv6') ?? false;
   Future<void> setIpv6(bool v) => _setCore('ipv6', v);
 
@@ -465,6 +499,8 @@ class AppController extends ChangeNotifier {
     exitProxy: policy.mainGroup,
     tunV4: local?.tunNet.v4,
     tunV6: local?.tunNet.v6,
+    desktop: Platform.isWindows ? winMode : null,
+    sysProxyPort: Platform.isWindows && winMode == 'proxy' ? local?.sysProxyPort : null,
   );
 
   /// То же в фоновом изоляте: разбор большой подписки (YAML) занимает сотни
@@ -784,6 +820,7 @@ class AppController extends ChangeNotifier {
     notifyListeners();
     CoreChannel.onEvents(link: _onLink, install: _onInstall);
     _cleanUpdates();
+    if (Platform.isWindows) autostart = await DesktopCore.autostart();
     final first = await CoreChannel.takeLink();
     if (first != null) _onLink(first);
     _watchLifecycle();
@@ -1188,11 +1225,16 @@ class AppController extends ChangeNotifier {
       }
       await _fetch(l.active!, apply: true);
       if (!await CoreChannel.prepare()) {
-        _fail('Без разрешения на VPN подключиться нельзя');
+        _fail(
+          Platform.isWindows
+              ? 'Не найдено ядро prizrak.exe рядом с приложением, переустановите FixError'
+              : 'Без разрешения на VPN подключиться нельзя',
+        );
         return;
       }
       await _stopProbe();
       _startAsked = DateTime.now();
+      if (Platform.isWindows) DesktopCore.sysProxyPort = winMode == 'proxy' ? l.sysProxyPort : null;
       await CoreChannel.start();
     } on Exception catch (e) {
       _fail('$e');

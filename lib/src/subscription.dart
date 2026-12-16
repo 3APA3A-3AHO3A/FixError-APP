@@ -220,7 +220,16 @@ class CoreOptions {
     this.exitProxy,
     this.tunV4,
     this.tunV6,
+    this.desktop,
+    this.sysProxyPort,
   });
+
+  /// Только на ПК: tun — весь трафик компьютера через TUN-адаптер (ядро само
+  /// ставит маршруты), proxy — системный прокси без TUN. null — Android.
+  final String? desktop;
+
+  /// Порт системного прокси (режим proxy), только 127.0.0.1.
+  final int? sysProxyPort;
 
   /// Через какую группу идёт служебный прокси приложения (внешний IP): та же,
   /// что на главной. Иначе запрос шёл по правилам подписки и мог уйти через
@@ -341,6 +350,17 @@ String buildCoreConfig(
       'users': o.lanAuth == null ? <Object?>[] : [_user(o.lanAuth!)],
     });
   }
+  // Системный прокси на ПК: без пароля, иначе браузеры спрашивали бы его при
+  // каждом запуске. Только 127.0.0.1 и без UDP.
+  if (o.desktop == 'proxy' && o.sysProxyPort != null) {
+    listeners.add({
+      'name': 'fixerror-system',
+      'type': 'mixed',
+      'listen': '127.0.0.1',
+      'port': o.sysProxyPort,
+      'udp': false,
+    });
+  }
   if (listeners.isNotEmpty) cfg['listeners'] = listeners;
   if (o.mode != null) cfg['mode'] = o.mode;
   if (o.ipv6 != null) cfg['ipv6'] = o.ipv6;
@@ -386,18 +406,38 @@ String buildCoreConfig(
   if (cfg['log-level'] == 'error' || cfg['log-level'] == 'silent') cfg['log-level'] = 'warning';
   cfg['profile'] = {'store-selected': true, 'store-fake-ip': true};
 
-  cfg['tun'] = {
-    'enable': true,
-    'stack': o.stack ?? 'gvisor',
-    'file-descriptor': 3,
-    'mtu': 9000,
-    'auto-route': false,
-    'auto-detect-interface': false,
-    'dns-hijack': ['any:53'],
-    // Те же адреса, что у интерфейса: без них стеки system и mixed не пропускают трафик.
-    if (o.tunV4 != null) 'inet4-address': ['${o.tunV4}/30'],
-    if (o.tunV6 != null) 'inet6-address': ['${o.tunV6}/126'],
-  };
+  if (o.desktop == 'proxy') {
+    cfg.remove('tun');
+  } else if (o.desktop != null) {
+    // ПК: адаптер wintun создаёт само ядро, оно же ставит маршруты и выбирает
+    // сетевую карту для своих соединений. strict-route закрывает утечку DNS
+    // мимо TUN (Windows шлёт запросы во все сети сразу).
+    cfg['tun'] = {
+      'enable': true,
+      'device': 'FixError',
+      'stack': o.stack ?? 'mixed',
+      'mtu': 9000,
+      'auto-route': true,
+      'auto-detect-interface': true,
+      'strict-route': true,
+      'dns-hijack': ['any:53'],
+      // Адрес адаптера ядро берёт из dns.fake-ip-range (inet4-address оно не
+      // читает), поэтому своих адресов здесь не задаём.
+    };
+  } else {
+    cfg['tun'] = {
+      'enable': true,
+      'stack': o.stack ?? 'gvisor',
+      'file-descriptor': 3,
+      'mtu': 9000,
+      'auto-route': false,
+      'auto-detect-interface': false,
+      'dns-hijack': ['any:53'],
+      // Те же адреса, что у интерфейса: без них стеки system и mixed не пропускают трафик.
+      if (o.tunV4 != null) 'inet4-address': ['${o.tunV4}/30'],
+      if (o.tunV6 != null) 'inet6-address': ['${o.tunV6}/126'],
+    };
+  }
 
   final dns = cfg['dns'] is Map ? Map<String, Object?>.from(cfg['dns'] as Map) : <String, Object?>{};
   dns['enable'] = true;

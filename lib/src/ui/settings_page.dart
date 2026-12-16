@@ -99,7 +99,28 @@ class SettingsTab extends StatelessWidget {
               locked: !app.can('auto-connect'),
               trailing: Toggle(value: app.autoConnect, onChanged: app.can('auto-connect') ? app.setAutoConnect : null),
             ),
-            if (app.shows('split'))
+            if (Platform.isWindows) ...[
+              Row2(
+                'Запускать вместе с Windows',
+                icon: Lu.monitor,
+                subtitle: 'Сразу в трей, без окна',
+                trailing: Toggle(value: app.autostart, onChanged: app.setAutostart),
+              ),
+              Row2(
+                'Способ подключения',
+                icon: Lu.network,
+                value: app.winMode == 'proxy' ? 'Системный прокси' : 'Весь компьютер',
+                onTap: () async {
+                  final v = await pickSheet(context, 'Способ подключения', const [
+                    ('tun', 'Весь компьютер (TUN)'),
+                    ('proxy', 'Системный прокси'),
+                  ], app.winMode);
+                  if (v != null) await app.setWinMode(v);
+                },
+              ),
+            ],
+            // На Windows приложения для раздельного туннеля не выбираются (только Android).
+            if (app.shows('split') && !Platform.isWindows)
               Row2(
                 'Раздельный туннель',
                 icon: Lu.split,
@@ -125,11 +146,13 @@ class SettingsTab extends StatelessWidget {
                         if (v != null) app.setUpdateHours(v);
                       },
               ),
-            Row2(
-              'Уведомления провайдера',
-              icon: Lu.bell,
-              trailing: Toggle(value: app.notify, onChanged: app.setNotify),
-            ),
+            // Фоновая проверка уведомлений провайдера пока есть только на Android.
+            if (!Platform.isWindows)
+              Row2(
+                'Уведомления провайдера',
+                icon: Lu.bell,
+                trailing: Toggle(value: app.notify, onChanged: app.setNotify),
+              ),
           ],
         ),
         const SectionLabel('Инструменты'),
@@ -452,7 +475,7 @@ class GeneralPage extends StatelessWidget {
           children: [
             // На Android работает только gVisor: ядро — отдельный процесс, исключённый
             // из VPN, и стеки system/mixed не поднимают свой слушатель на адресе TUN.
-            if (!Platform.isAndroid)
+            if (!Platform.isAndroid && app.winMode != 'proxy')
               Padding(
                 padding: const EdgeInsets.fromLTRB(Sp.md, Sp.md, Sp.md, Sp.md),
                 child: Row(

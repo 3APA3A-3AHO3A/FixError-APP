@@ -1,14 +1,17 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'src/desktop.dart';
+import 'src/tls.dart';
 import 'src/ui/controller.dart';
 import 'src/ui/home_page.dart';
 import 'src/ui/theme.dart';
 
-void main() {
+void main([List<String> args = const []]) {
   // Контроллер обращается к платформе ещё до runApp: без привязки каналы недоступны
   // и запуск обрывается на чёрном экране.
   WidgetsFlutterBinding.ensureInitialized();
@@ -17,7 +20,43 @@ void main() {
       yield LicenseEntryWithLineBreaks([pkg], await rootBundle.loadString('assets/fonts/$file'));
     }
   });
-  runApp(FixErrorApp(app: Platform.isAndroid ? (AppController()..init()) : null));
+  if (Platform.isWindows) {
+    DesktopCore.setArgs(args);
+    installBundledRoots();
+  }
+  final app = Platform.isAndroid || Platform.isWindows ? (AppController()..init()) : null;
+  if (app != null && Platform.isWindows) _bindDesktop(app);
+  runApp(FixErrorApp(app: app));
+}
+
+/// Windows: трей показывает состояние VPN, из его меню можно подключиться
+/// и выйти. Закрытие окна только прячет его в трей (windows/runner).
+void _bindDesktop(AppController app) {
+  DesktopCore.onTray((action) {
+    switch (action) {
+      case 'toggle':
+        unawaited(app.toggle());
+      case 'quit':
+        unawaited(DesktopCore.quit());
+    }
+  });
+  void sync() {
+    final p = app.power;
+    unawaited(
+      DesktopCore.setTray(
+        connected: p == 'on',
+        busy: p == 'connecting',
+        tip: switch (p) {
+          'on' => 'FixError: подключено',
+          'connecting' => 'FixError: подключение…',
+          _ => 'FixError: отключено',
+        },
+      ),
+    );
+  }
+
+  app.addListener(sync);
+  sync();
 }
 
 class FixErrorApp extends StatelessWidget {
@@ -54,10 +93,16 @@ class FixErrorApp extends StatelessWidget {
           },
           themeAnimationDuration: Dur.slow,
           themeAnimationCurve: Dur.inOut,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(disableAnimations: !a.animations),
-            child: child!,
-          ),
+          builder: (context, child) {
+            // Заголовок окна Windows — в цвет темы приложения.
+            if (Platform.isWindows) {
+              unawaited(DesktopCore.setDarkTitle(Theme.of(context).brightness == Brightness.dark));
+            }
+            return MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: !a.animations),
+              child: child!,
+            );
+          },
           home: home ?? HomePage(app: a),
         );
       },
