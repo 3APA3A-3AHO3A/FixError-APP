@@ -710,8 +710,10 @@ class AppController extends ChangeNotifier {
   // ───────── Подписка: срок и кнопки ─────────
 
   /// Сколько дней осталось (null — бессрочно).
-  int? get daysLeft {
-    final exp = info?.expire;
+  int? get daysLeft => daysUntil(info?.expire);
+
+  /// Один подсчёт для главной и списка подписок.
+  static int? daysUntil(DateTime? exp) {
     if (exp == null) return null;
     // Целые оставшиеся сутки, как считает панель («Осталось 4 дн.» при 4,5 суток);
     // последние часы считаем за день, чтобы не написать «истекла» раньше времени.
@@ -1318,15 +1320,19 @@ class AppController extends ChangeNotifier {
   /// её текущего сервера.
   int? delay(String name) {
     if (pings.containsKey(name)) return pings[name];
+    // Цепочка выбора: группа → вложенная группа → сервер. Берём самый глубокий
+    // узел, у которого есть замер: без VPN выбор во вложенной группе бывает
+    // неизвестен, а сама она измерена как вариант другой группы.
     final path = resolvePath(proxies, name);
-    if (path.isNotEmpty && pings.containsKey(path.last)) return pings[path.last];
+    for (final n in path.reversed) {
+      if (pings.containsKey(n)) return pings[n];
+    }
     return delayOf(proxies, name);
   }
 
   bool isPinging(String name) {
     if (pinging.contains(name)) return true;
-    final path = resolvePath(proxies, name);
-    return path.isNotEmpty && pinging.contains(path.last);
+    return resolvePath(proxies, name).any(pinging.contains);
   }
 
   /// Перемерить пинг одного варианта. С VPN — через ядро (адрес проверки

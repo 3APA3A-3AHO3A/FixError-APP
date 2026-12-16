@@ -741,8 +741,9 @@ class PingBadge extends StatelessWidget {
             ),
           ),
           child: Text(
-            testing ? '···' : (ms == null ? '—' : '$ms мс'),
-            key: ValueKey('$testing$ms'),
+            // Во время нового замера показываем прежнее значение, а не прочерк.
+            ms == null ? (testing ? '···' : '—') : '$ms мс',
+            key: ValueKey(ms ?? testing),
             style: Tx.num.copyWith(color: testing ? c.muted : (ms == null ? c.faint : c.text), fontSize: 12.5),
           ),
         ),
