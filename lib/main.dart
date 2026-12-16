@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'src/desktop.dart';
+import 'src/tls.dart';
 import 'src/ui/controller.dart';
 import 'src/ui/home_page.dart';
 import 'src/ui/theme.dart';
@@ -19,7 +20,10 @@ void main([List<String> args = const []]) {
       yield LicenseEntryWithLineBreaks([pkg], await rootBundle.loadString('assets/fonts/$file'));
     }
   });
-  if (Platform.isWindows) DesktopCore.setArgs(args);
+  if (Platform.isWindows) {
+    DesktopCore.setArgs(args);
+    installBundledRoots();
+  }
   final app = Platform.isAndroid || Platform.isWindows ? (AppController()..init()) : null;
   if (app != null && Platform.isWindows) _bindDesktop(app);
   runApp(FixErrorApp(app: app));
