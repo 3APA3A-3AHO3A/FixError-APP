@@ -12,7 +12,7 @@ VPN-клиент для подписок Remnawave на ядре Prizrak-Core. �
 
 <a href="https://github.com/3APA3A-3AHO3A/FixError-releases/releases/latest"><img alt="Скачать для Android" src="https://img.shields.io/badge/Android-скачать%20APK-0FB37A?style=for-the-badge&logo=android&logoColor=white"></a>
 &nbsp;
-<img alt="Windows скоро" src="https://img.shields.io/badge/Windows-скоро-3d4450?style=for-the-badge">
+<a href="https://github.com/3APA3A-3AHO3A/FixError-releases/releases/tag/windows-test"><img alt="Windows: тестовая сборка" src="https://img.shields.io/badge/Windows-тестовая%20сборка-0FB37A?style=for-the-badge"></a>
 
 <br><br>
 
@@ -30,6 +30,7 @@ VPN-клиент для подписок Remnawave на ядре Prizrak-Core. �
 - **Подписка как у провайдера:** название, логотип, трафик, срок, объявления и кнопки поддержки из заголовков подписки.
 - **Современное ядро** [Prizrak-Core](https://github.com/legiz-ru/Prizrak-Core): VLESS REALITY, XHTTP, Hysteria2.
 - **Серверы с пингом,** раздельный туннель, плитка в шторке, светлая и тёмная тема.
+- **Windows:** весь компьютер через TUN или системный прокси, трей, автозапуск, автообновление.
 
 ## Провайдерам
 
@@ -37,7 +38,7 @@ VPN-клиент для подписок Remnawave на ядре Prizrak-Core. �
 
 ## Приватность
 
-Приложение обращается только к вашему провайдеру. Аналитики, рекламы и своих серверов нет. Ядро управляется только с устройства (`127.0.0.1`, случайный ключ).
+Приложение обращается только к вашему провайдеру. Аналитики, рекламы и своих серверов нет. Ядро управляется только через локальный сокет в папке приложения, порта на `127.0.0.1` нет.
 
 ## Лицензия
 

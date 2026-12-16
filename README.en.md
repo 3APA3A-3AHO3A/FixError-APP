@@ -12,7 +12,7 @@ A VPN client for Remnawave subscriptions on the Prizrak-Core core. App source.
 
 <a href="https://github.com/3APA3A-3AHO3A/FixError-releases/releases/tag/android-test"><img alt="Download for Android" src="https://img.shields.io/badge/Android-download%20APK-0FB37A?style=for-the-badge&logo=android&logoColor=white"></a>
 &nbsp;
-<img alt="Windows coming soon" src="https://img.shields.io/badge/Windows-coming%20soon-3d4450?style=for-the-badge">
+<a href="https://github.com/3APA3A-3AHO3A/FixError-releases/releases/tag/windows-test"><img alt="Windows: test build" src="https://img.shields.io/badge/Windows-test%20build-0FB37A?style=for-the-badge"></a>
 
 <br><br>
 
@@ -30,6 +30,7 @@ A VPN client for Remnawave subscriptions on the Prizrak-Core core. App source.
 - **Your provider's look:** name, logo, traffic, expiry, announcements and support buttons from the subscription headers.
 - **Modern core** [Prizrak-Core](https://github.com/legiz-ru/Prizrak-Core): VLESS REALITY, XHTTP, Hysteria2.
 - **Servers with ping,** split tunneling, a quick settings tile, light and dark themes.
+- **Windows:** the whole PC via TUN or the system proxy, tray, autostart, self-update.
 
 ## For providers
 
@@ -37,7 +38,7 @@ The app identifies itself as `mihomo/<core> FixError/<version> (<OS>)`, so the s
 
 ## Privacy
 
-The app talks only to your provider. No analytics, no ads, no servers of our own. The core is controlled only from the device (`127.0.0.1`, random key).
+The app talks only to your provider. No analytics, no ads, no servers of our own. The core is controlled only through a local socket in the app's folder; there is no port on `127.0.0.1`.
 
 ## License
 
