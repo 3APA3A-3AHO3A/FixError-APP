@@ -39,5 +39,8 @@ else
   else
     args+=(--latest --title "FixError $version")
   fi
-  gh release create "$tag" "${apks[@]}" update.json "${args[@]}" --notes "$notes"
+  # Тег создаётся в репозитории релизов на main. --target обязателен: в
+  # рабочей копии приложения тот же тег уже есть (сборка по тегу vX.Y.Z), и
+  # без него gh требует сначала отправить этот тег в репозиторий релизов.
+  gh release create "$tag" "${apks[@]}" update.json "${args[@]}" --target main --notes "$notes"
 fi
