@@ -256,7 +256,7 @@ class ProfileCard extends StatelessWidget {
     final host = Uri.tryParse(url)?.host ?? url;
     final name = i?.title ?? i?.policy.brandName ?? host;
     final exp = i?.expire;
-    final left = exp == null ? null : (exp.difference(DateTime.now().toUtc()).inHours / 24).ceil();
+    final left = AppController.daysUntil(exp);
     final canManage = app.can('profiles');
     return FxCard(
       padding: const EdgeInsets.fromLTRB(Sp.lg, Sp.lg, Sp.sm, Sp.lg),
@@ -322,10 +322,7 @@ class ProfileCard extends StatelessWidget {
                       const Spacer(),
                       Text(
                         left == null ? 'бессрочно' : (left <= 0 ? 'истекла' : 'ещё ${daysWord(left)}'),
-                        style: Tx.num.copyWith(
-                          fontSize: 12.5,
-                          color: left == null ? c.muted : (left <= 3 ? c.bad : (left <= 7 ? c.warn : c.muted)),
-                        ),
+                        style: Tx.num.copyWith(fontSize: 12.5, color: c.muted),
                       ),
                     ],
                   ),

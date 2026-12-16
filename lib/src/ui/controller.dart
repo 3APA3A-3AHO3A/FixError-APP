@@ -270,11 +270,12 @@ class AppController extends ChangeNotifier {
         case 'ok':
           break;
         case 'permission':
-          updateNote = 'Разрешите установку из FixError и нажмите «Обновить» ещё раз';
+          updateNote = 'Разрешите установку из FixError и нажмите «Установить» ещё раз';
         case 'hash':
           if (f.existsSync()) f.deleteSync();
           updateNote = 'Файл скачался с ошибкой, попробуйте ещё раз';
         default:
+          _cleanUpdates();
           updateNote = 'Не удалось установить: $r';
       }
     } catch (e) {
@@ -286,6 +287,8 @@ class AppController extends ChangeNotifier {
   }
 
   void _onInstall(String status, String message) {
+    // Отменили или не встало — скачанный файл не храним; при следующей попытке скачаем заново.
+    if (status == 'cancel' || status == 'fail') _cleanUpdates();
     updateNote = switch (status) {
       'cancel' => 'Установка отменена',
       'fail' => 'Не удалось установить: $message',
@@ -294,18 +297,14 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Скачанные APK не новее этой сборки больше не нужны.
+  /// Удалить скачанные APK: после установки, отмены или ошибки они не нужны.
   void _cleanUpdates() {
-    final dir = Directory('${local!.home}/update');
-    if (!dir.existsSync()) return;
-    for (final f in dir.listSync().whereType<File>()) {
-      final n = int.tryParse(RegExp(r'FixError-(\d+)\.(apk|exe)$').firstMatch(f.path)?.group(1) ?? '');
-      if (n == null || n <= appBuild) {
-        try {
-          f.deleteSync();
-        } catch (_) {}
-      }
-    }
+    final l = local;
+    if (l == null) return;
+    try {
+      final dir = Directory('${l.home}/update');
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    } catch (_) {}
   }
 
   // ───────── Оформление ─────────
@@ -743,8 +742,10 @@ class AppController extends ChangeNotifier {
   // ───────── Подписка: срок и кнопки ─────────
 
   /// Сколько дней осталось (null — бессрочно).
-  int? get daysLeft {
-    final exp = info?.expire;
+  int? get daysLeft => daysUntil(info?.expire);
+
+  /// Один подсчёт для главной и списка подписок.
+  static int? daysUntil(DateTime? exp) {
     if (exp == null) return null;
     // Целые оставшиеся сутки, как считает панель («Осталось 4 дн.» при 4,5 суток);
     // последние часы считаем за день, чтобы не написать «истекла» раньше времени.
@@ -1357,15 +1358,19 @@ class AppController extends ChangeNotifier {
   /// её текущего сервера.
   int? delay(String name) {
     if (pings.containsKey(name)) return pings[name];
+    // Цепочка выбора: группа → вложенная группа → сервер. Берём самый глубокий
+    // узел, у которого есть замер: без VPN выбор во вложенной группе бывает
+    // неизвестен, а сама она измерена как вариант другой группы.
     final path = resolvePath(proxies, name);
-    if (path.isNotEmpty && pings.containsKey(path.last)) return pings[path.last];
+    for (final n in path.reversed) {
+      if (pings.containsKey(n)) return pings[n];
+    }
     return delayOf(proxies, name);
   }
 
   bool isPinging(String name) {
     if (pinging.contains(name)) return true;
-    final path = resolvePath(proxies, name);
-    return path.isNotEmpty && pinging.contains(path.last);
+    return resolvePath(proxies, name).any(pinging.contains);
   }
 
   /// Перемерить пинг одного варианта. С VPN — через ядро (адрес проверки

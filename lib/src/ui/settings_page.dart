@@ -773,35 +773,59 @@ class _UpdateCheckState extends State<_UpdateCheck> {
   @override
   Widget build(BuildContext context) {
     final c = context.fx;
-    return Column(
-      children: [
-        Btn(
-          'Проверить обновления',
-          icon: Lu.refreshCw,
-          expand: true,
-          busy: _busy,
-          onTap: _busy
-              ? null
-              : () async {
-                  setState(() => _busy = true);
-                  final m = await widget.app.checkAppUpdate();
-                  if (mounted) {
-                    setState(() {
-                      _busy = false;
-                      _result = m;
-                    });
-                  }
-                },
-        ),
-        if (_result != null) ...[
-          const SizedBox(height: Sp.xs),
-          Text(
-            _result!,
-            textAlign: TextAlign.center,
-            style: Tx.sub.copyWith(color: c.muted),
-          ),
-        ],
-      ],
+    final app = widget.app;
+    return ListenableBuilder(
+      listenable: app,
+      builder: (context, _) {
+        final u = app.appUpdate;
+        final p = app.updateProgress;
+        // Нашлась новая версия — вместо проверки сразу предлагаем поставить.
+        final String? line = u == null ? _result : (app.updateNote ?? 'Доступна ${AppController.updateTitle(u)}');
+        return Column(
+          children: [
+            AnimatedSwitcher(
+              duration: Dur.base,
+              child: u != null
+                  ? Btn(
+                      p == null ? 'Установить обновление' : 'Скачивание ${(p * 100).round()}%',
+                      key: const ValueKey('install'),
+                      icon: Lu.hardDriveDownload,
+                      kind: BtnKind.primary,
+                      expand: true,
+                      busy: p != null,
+                      onTap: p == null ? app.installAppUpdate : null,
+                    )
+                  : Btn(
+                      'Проверить обновления',
+                      key: const ValueKey('check'),
+                      icon: Lu.refreshCw,
+                      expand: true,
+                      busy: _busy || app.updateChecking,
+                      onTap: _busy || app.updateChecking
+                          ? null
+                          : () async {
+                              setState(() => _busy = true);
+                              final m = await app.checkAppUpdate();
+                              if (mounted) {
+                                setState(() {
+                                  _busy = false;
+                                  _result = m;
+                                });
+                              }
+                            },
+                    ),
+            ),
+            if (line != null) ...[
+              const SizedBox(height: Sp.xs),
+              Text(
+                line,
+                textAlign: TextAlign.center,
+                style: Tx.sub.copyWith(color: c.muted),
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }
