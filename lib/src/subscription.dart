@@ -421,8 +421,8 @@ String buildCoreConfig(
       'auto-detect-interface': true,
       'strict-route': true,
       'dns-hijack': ['any:53'],
-      if (o.tunV4 != null) 'inet4-address': ['${o.tunV4}/30'],
-      if (o.tunV6 != null) 'inet6-address': ['${o.tunV6}/126'],
+      // Адрес адаптера ядро берёт из dns.fake-ip-range (inet4-address оно не
+      // читает), поэтому своих адресов здесь не задаём.
     };
   } else {
     cfg['tun'] = {

@@ -27,7 +27,6 @@ void main() {
     expect(tun['auto-detect-interface'], true);
     expect(tun['strict-route'], true);
     expect(tun.containsKey('file-descriptor'), false);
-    expect(tun['inet4-address'], ['172.20.0.1/30']);
     expect(cfg['external-controller-unix'], 'api.sock');
     expect(cfg.containsKey('mixed-port'), false);
   });
