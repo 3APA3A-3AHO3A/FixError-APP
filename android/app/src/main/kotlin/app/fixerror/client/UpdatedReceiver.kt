@@ -3,6 +3,7 @@ package app.fixerror.client
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import java.io.File
 
 /**
  * После самообновления Android не открывает приложение заново: пользователь
@@ -12,6 +13,8 @@ import android.content.Intent
 class UpdatedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        // Скачанный APK уже установлен — место у пользователя не держим.
+        File(FixVpnService.coreHome(context), "update").deleteRecursively()
         val sp = context.getSharedPreferences("app", Context.MODE_PRIVATE)
         if (!sp.getBoolean(SELF_UPDATE, false)) return
         sp.edit().remove(SELF_UPDATE).apply()
