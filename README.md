@@ -10,7 +10,7 @@ VPN-клиент для подписок Remnawave на ядре Prizrak-Core. �
 
 <br>
 
-<a href="https://github.com/3APA3A-3AHO3A/FixError-releases/releases/tag/android-test"><img alt="Скачать для Android" src="https://img.shields.io/badge/Android-скачать%20APK-0FB37A?style=for-the-badge&logo=android&logoColor=white"></a>
+<a href="https://github.com/3APA3A-3AHO3A/FixError-releases/releases/latest"><img alt="Скачать для Android" src="https://img.shields.io/badge/Android-скачать%20APK-0FB37A?style=for-the-badge&logo=android&logoColor=white"></a>
 &nbsp;
 <img alt="Windows скоро" src="https://img.shields.io/badge/Windows-скоро-3d4450?style=for-the-badge">
 
