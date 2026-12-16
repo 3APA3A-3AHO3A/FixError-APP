@@ -230,6 +230,10 @@ class AppController extends ChangeNotifier {
       _setPref('updateCheckedAt', DateTime.now().millisecondsSinceEpoch);
       appUpdate = u.build > appBuild && u.pick(_abis) != null ? u : null;
       return appUpdate == null ? 'У вас последняя версия' : 'Доступна ${updateTitle(appUpdate!)}';
+    } on NoReleaseYet {
+      _setPref('updateCheckedAt', DateTime.now().millisecondsSinceEpoch);
+      appUpdate = null;
+      return 'У вас последняя версия';
     } catch (e) {
       return 'Не удалось проверить обновления: ${netReason(e)}';
     } finally {

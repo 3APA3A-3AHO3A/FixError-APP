@@ -85,7 +85,13 @@ class UpdateInfo {
   }
 }
 
+/// В канале ещё нет ни одного релиза (ответ 404): это не ошибка.
+class NoReleaseYet implements Exception {
+  const NoReleaseYet();
+}
+
 /// Последний релиз канала или null, если не удалось узнать.
+/// [NoReleaseYet] — в канале пока нет релиза для этой системы.
 Future<UpdateInfo?> fetchUpdate(String channel) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
   try {
@@ -93,6 +99,7 @@ Future<UpdateInfo?> fetchUpdate(String channel) async {
     final rs = await rq.close().timeout(const Duration(seconds: 20));
     if (rs.statusCode != 200) {
       await rs.drain<void>();
+      if (rs.statusCode == 404) throw const NoReleaseYet();
       return null;
     }
     final body = await rs.transform(utf8.decoder).join().timeout(const Duration(seconds: 20));
