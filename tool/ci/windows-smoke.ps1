@@ -10,7 +10,7 @@ Step 'Тихая установка'
 $p = Start-Process $Setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw "установщик: код $($p.ExitCode)" }
 $app = Join-Path $env:ProgramFiles 'FixError'
-foreach ($f in 'fixerror.exe', 'prizrak.exe', 'flutter_windows.dll', 'data\app.so') {
+foreach ($f in 'fixerror.exe', 'prizrak.exe', 'flutter_windows.dll', 'data\app.so', 'data\flutter_assets\assets\certs\cacert.pem') {
   if (-not (Test-Path (Join-Path $app $f))) { throw "нет $f" }
 }
 # Библиотеки Visual C++ должны лежать рядом: на чистой Windows (без VC++
