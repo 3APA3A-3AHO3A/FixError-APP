@@ -6,33 +6,41 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
+import 'desktop.dart';
+
 /// Связь с платформенной частью: VPN и процесс ядра.
+/// На Android это VpnService (Kotlin), на Windows ядро запускает [DesktopCore].
 class CoreChannel {
   static const _ch = MethodChannel('fixerror/core');
+  static bool get _win => Platform.isWindows;
 
   static Future<({String home, String log, String? device})> paths() async {
+    if (_win) return DesktopCore.paths();
     final m = await _ch.invokeMapMethod<String, String>('paths');
     final d = m!['device'];
     return (home: m['home']!, log: m['log']!, device: d == null || d.isEmpty ? null : d);
   }
 
-  static Future<bool> prepare() async => await _ch.invokeMethod<bool>('prepare') ?? false;
-  static Future<void> start() => _ch.invokeMethod('start');
-  static Future<void> stop() => _ch.invokeMethod('stop');
+  static Future<bool> prepare() async =>
+      _win ? DesktopCore.prepare() : await _ch.invokeMethod<bool>('prepare') ?? false;
+  static Future<void> start() => _win ? DesktopCore.start() : _ch.invokeMethod('start');
+  static Future<void> stop() => _win ? DesktopCore.stop() : _ch.invokeMethod('stop');
 
   /// Ядро для пинга без VPN: pid или 0, если не запустилось.
-  static Future<int> probeStart(String home, String config) async =>
-      await _ch.invokeMethod<int>('probeStart', {'home': home, 'config': config}) ?? 0;
-  static Future<void> probeStop() => _ch.invokeMethod('probeStop');
+  static Future<int> probeStart(String home, String config) async => _win
+      ? DesktopCore.probeStart(home, config)
+      : await _ch.invokeMethod<int>('probeStart', {'home': home, 'config': config}) ?? 0;
+  static Future<void> probeStop() => _win ? DesktopCore.probeStop() : _ch.invokeMethod('probeStop');
 
   /// Ссылка, с которой открыли приложение (fixerror://, clash://), один раз.
-  static Future<String?> takeLink() => _ch.invokeMethod<String>('takeLink');
+  static Future<String?> takeLink() => _win ? DesktopCore.takeLink() : _ch.invokeMethod<String>('takeLink');
 
   /// Ссылки, пришедшие, пока приложение открыто, и итог установки обновления.
   static void onEvents({
     required void Function(String link) link,
     required void Function(String status, String message) install,
   }) {
+    if (_win) return DesktopCore.onLink(link);
     _ch.setMethodCallHandler((call) async {
       final a = call.arguments;
       if (call.method == 'link' && a is String) link(a);
@@ -41,16 +49,20 @@ class CoreChannel {
   }
 
   /// Архитектуры устройства, от предпочтительной.
-  static Future<List<String>> abis() async => await _ch.invokeListMethod<String>('abis') ?? const [];
+  static Future<List<String>> abis() async =>
+      _win ? const ['windows-x64'] : await _ch.invokeListMethod<String>('abis') ?? const [];
 
   /// Сверить SHA256 и передать APK системному установщику.
   /// ok — установщик открыт; permission — нужно разрешить установку из FixError;
   /// hash — файл не совпал с релизом; иначе текст ошибки.
-  static Future<String> installApk(String path, String sha256) async =>
-      await _ch.invokeMethod<String>('installApk', {'path': path, 'sha256': sha256}) ?? 'error';
+  /// На Windows — установщик .exe, тихая установка поверх.
+  static Future<String> installApk(String path, String sha256) async => _win
+      ? DesktopCore.installUpdate(path, sha256)
+      : await _ch.invokeMethod<String>('installApk', {'path': path, 'sha256': sha256}) ?? 'error';
 
   /// Приложения из лаунчера для раздельного туннелирования.
   static Future<List<AppEntry>> apps() async {
+    if (_win) return const [];
     final l = await _ch.invokeListMethod<Map<Object?, Object?>>('apps') ?? const [];
     return [for (final m in l) AppEntry(m['package'] as String, m['label'] as String? ?? '', m['system'] == true)];
   }
@@ -58,6 +70,7 @@ class CoreChannel {
   static Future<Uint8List?> appIcon(String package) => _ch.invokeMethod<Uint8List>('appIcon', package);
 
   static Future<({String state, int pid, DateTime? since})> status() async {
+    if (_win) return DesktopCore.status();
     final m = await _ch.invokeMapMethod<String, Object?>('status');
     // Служба отдаёт, сколько VPN уже работает (по монотонным часам), а не время
     // начала: иначе перевод часов на телефоне уводил таймер в минус или в ноль.
@@ -144,6 +157,10 @@ class LocalState {
   /// Порт служебного прокси приложения: случайный на установку, а не общий
   /// для всех известный (такие порты сканеры VPN проверяют первыми).
   int get proxyPort => int.tryParse(_read('proxy-port', () => '${20000 + Random.secure().nextInt(40000)}')) ?? 17891;
+
+  /// Порт системного прокси на Windows (режим «Системный прокси»).
+  int get sysProxyPort =>
+      int.tryParse(_read('sys-proxy-port', () => '${20000 + Random.secure().nextInt(40000)}')) ?? 7890;
 
   /// Логин и пароль прокси для локальной сети (видны в настройках).
   String get lanAuth => _read('lan-auth', () => 'fixerror:${_hex(6)}');
@@ -325,7 +342,9 @@ class CoreApi {
 
   /// HTTP-клиент, который соединяется с сокетом ядра вместо адреса из URL.
   http.Client _client() {
-    final addr = InternetAddress(socket, type: InternetAddressType.unix);
+    // На Windows путь к сокету — только с обратными косыми.
+    final path = Platform.isWindows ? socket.replaceAll('/', r'\') : socket;
+    final addr = InternetAddress(path, type: InternetAddressType.unix);
     final c = HttpClient()
       ..connectionFactory = ((uri, proxyHost, proxyPort) => Socket.startConnect(addr, 0))
       ..findProxy = ((_) => 'DIRECT');

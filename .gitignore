@@ -49,3 +49,4 @@ app.*.map.json
 
 # Ядро скачивается tool/fetch-core.sh, в репозиторий не кладётся
 /android/app/src/main/jniLibs/
+/windows/core/

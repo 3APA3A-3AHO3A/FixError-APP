@@ -106,3 +106,10 @@ install(DIRECTORY "${PROJECT_BUILD_DIR}/${FLUTTER_ASSET_DIR_NAME}"
 install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   CONFIGURATIONS Profile;Release
   COMPONENT Runtime)
+
+# Ядро Prizrak-Core рядом с fixerror.exe (кладёт tool/fetch-core.sh windows).
+set(FX_CORE_EXE "${CMAKE_CURRENT_SOURCE_DIR}/core/prizrak.exe")
+if(EXISTS "${FX_CORE_EXE}")
+  install(FILES "${FX_CORE_EXE}" DESTINATION "${CMAKE_INSTALL_PREFIX}"
+    COMPONENT Runtime)
+endif()

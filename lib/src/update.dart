@@ -11,12 +11,17 @@ const appChannel = String.fromEnvironment('FX_CHANNEL', defaultValue: 'test');
 /// Публичный репозиторий с релизами приложения.
 const releasesRepo = '3APA3A-3AHO3A/FixError-releases';
 
-/// Описание релиза: update.json рядом с APK в каждом релизе.
-Uri updateManifestUrl(String channel) => Uri.parse(
-  channel == 'stable'
-      ? 'https://github.com/$releasesRepo/releases/latest/download/update.json'
-      : 'https://github.com/$releasesRepo/releases/download/android-test/update.json',
-);
+/// Описание релиза: update.json рядом с APK в каждом релизе, у Windows —
+/// update-windows.json рядом с установщиком (тестовые сборки — в windows-test).
+Uri updateManifestUrl(String channel, {bool windows = false}) {
+  final file = windows ? 'update-windows.json' : 'update.json';
+  final test = windows ? 'windows-test' : 'android-test';
+  return Uri.parse(
+    channel == 'stable'
+        ? 'https://github.com/$releasesRepo/releases/latest/download/$file'
+        : 'https://github.com/$releasesRepo/releases/download/$test/$file',
+  );
+}
 
 class UpdateApk {
   const UpdateApk(this.url, this.sha256, this.size);
@@ -84,7 +89,7 @@ class UpdateInfo {
 Future<UpdateInfo?> fetchUpdate(String channel) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
   try {
-    final rq = await client.getUrl(updateManifestUrl(channel));
+    final rq = await client.getUrl(updateManifestUrl(channel, windows: Platform.isWindows));
     final rs = await rq.close().timeout(const Duration(seconds: 20));
     if (rs.statusCode != 200) {
       await rs.drain<void>();
