@@ -13,6 +13,19 @@ $app = Join-Path $env:ProgramFiles 'FixError'
 foreach ($f in 'fixerror.exe', 'prizrak.exe', 'flutter_windows.dll', 'data\app.so') {
   if (-not (Test-Path (Join-Path $app $f))) { throw "нет $f" }
 }
+# Библиотеки Visual C++ должны лежать рядом: на чистой Windows (без VC++
+# Redistributable, как в Sandbox) их нет, а на раннере они есть и скрыли бы ошибку.
+$dumpbin = Get-ChildItem "${env:ProgramFiles}\Microsoft Visual Studio" -Recurse -Filter dumpbin.exe -ErrorAction SilentlyContinue |
+  Where-Object { $_.FullName -match 'Hostx64\\x64' } | Select-Object -First 1
+if (-not $dumpbin) { throw 'не найден dumpbin' }
+foreach ($bin in Get-ChildItem $app -Recurse -Include *.exe, *.dll) {
+  $deps = & $dumpbin.FullName /nologo /dependents $bin.FullName | ForEach-Object { $_.Trim() } |
+    Where-Object { $_ -match '^(msvcp|vcruntime|concrt)\S*\.dll$' }
+  foreach ($d in $deps) {
+    if (-not (Test-Path (Join-Path $app $d))) { throw "$($bin.Name) требует $d, а его нет рядом с приложением" }
+    Write-Host "$($bin.Name): $d рядом"
+  }
+}
 $cmd = (Get-ItemProperty 'HKLM:\Software\Classes\fixerror\shell\open\command').'(default)'
 if ($cmd -notlike "*fixerror.exe*") { throw "ссылки fixerror:// не зарегистрированы: $cmd" }
 Done

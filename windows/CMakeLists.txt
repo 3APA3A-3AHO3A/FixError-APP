@@ -113,3 +113,11 @@ if(EXISTS "${FX_CORE_EXE}")
   install(FILES "${FX_CORE_EXE}" DESTINATION "${CMAKE_INSTALL_PREFIX}"
     COMPONENT Runtime)
 endif()
+
+# Библиотеки Visual C++ (MSVCP140, VCRUNTIME140, VCRUNTIME140_1) рядом с
+# fixerror.exe: на чистой Windows без VC++ Redistributable приложение иначе
+# не запускается. Проверяется в CI (tool/ci/windows-smoke.ps1).
+set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION "${CMAKE_INSTALL_PREFIX}")
+set(CMAKE_INSTALL_SYSTEM_RUNTIME_COMPONENT Runtime)
+set(CMAKE_INSTALL_UCRT_LIBRARIES FALSE)
+include(InstallRequiredSystemLibraries)

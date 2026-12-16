@@ -136,6 +136,7 @@ jobs:
           ls -la build/windows/x64/runner/Release
           test -f build/windows/x64/runner/Release/prizrak.exe
           test -f build/windows/x64/runner/Release/fixerror.exe
+          for d in msvcp140.dll vcruntime140.dll vcruntime140_1.dll; do test -f build/windows/x64/runner/Release/$d; done
       - name: Права администратора в манифесте
         shell: pwsh
         run: |
