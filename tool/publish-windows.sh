@@ -10,8 +10,9 @@ build=${GITHUB_RUN_NUMBER:?}
 
 setup="$prefix-Setup.exe"
 portable="$prefix-portable.zip"
-mv FixError-Setup.exe "$setup"
-mv FixError-portable.zip "$portable"
+# Префикс «FixError» даёт те же имена: mv a a завершается ошибкой, поэтому только при отличии.
+[ "$setup" = FixError-Setup.exe ] || mv FixError-Setup.exe "$setup"
+[ "$portable" = FixError-portable.zip ] || mv FixError-portable.zip "$portable"
 sha=$(sha256sum "$setup" | cut -d' ' -f1)
 size=$(stat -c %s "$setup")
 # Тот же формат, что у update.json Android: ключ — платформа, файл — установщик.
