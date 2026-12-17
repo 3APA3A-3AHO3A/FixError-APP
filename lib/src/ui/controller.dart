@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:yaml/yaml.dart';
 
 import '../conn_tracker.dart';
+import '../geo_db.dart';
 import '../core.dart';
 import '../desktop.dart';
 import '../news.dart';
@@ -63,7 +64,11 @@ class AppController extends ChangeNotifier {
   bool refreshing = false;
 
   /// Соединения и запросы доменов для «Инструментов».
-  late final conns = ConnTracker(() => running ? api : null);
+  late final conns = ConnTracker(
+    () => running ? api : null,
+    geo: () => _geo ??= local == null ? null : GeoDb(local!.home),
+  );
+  GeoDb? _geo;
 
   StreamSubscription<({int up, int down})>? _trafficSub;
   Timer? _timer;
@@ -857,6 +862,7 @@ class AppController extends ChangeNotifier {
     if (state == 'running' || state == 'starting' || state.startsWith('error')) _startAsked = null;
     if (running) {
       if (!wasRunning) {
+        conns.startSession(since);
         proxies = const {};
         // Старые пинги остаются на экране, пока не придут новые замеры.
         unawaited(
@@ -870,6 +876,7 @@ class AppController extends ChangeNotifier {
       }
       if (_trafficSub == null) _watchTraffic();
     } else if (wasRunning) {
+      conns.endSession();
       _trafficSub?.cancel();
       _trafficSub = null;
       _loadOffline();

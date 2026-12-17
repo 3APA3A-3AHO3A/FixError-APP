@@ -9,6 +9,7 @@ import '../update.dart' show appBuild;
 import 'controller.dart';
 import 'home_page.dart' show openUrl;
 import 'icons.dart';
+import 'network_page.dart';
 import 'profiles_page.dart';
 import 'split_page.dart';
 import 'theme.dart';
@@ -155,30 +156,27 @@ class SettingsTab extends StatelessWidget {
               ),
           ],
         ),
-        const SectionLabel('Инструменты'),
-        Group(
-          children: [
-            if (app.shows('connections')) ...[
-              Row2(
-                'Соединения',
-                icon: Lu.listTree,
-                value: app.running ? null : 'VPN выключен',
-                onTap: () => _open(context, ConnectionsPage(app: app)),
-              ),
-              Row2(
-                'DNS-запросы',
-                icon: Lu.globeLock,
-                onTap: () => _open(context, DnsPage(app: app)),
-              ),
+        if (app.shows('network') || app.shows('connections') || app.shows('log')) ...[
+          const SectionLabel('Инструменты'),
+          Group(
+            children: [
+              if (app.shows('network'))
+                Row2(
+                  'Сеть',
+                  icon: Lu.globe,
+                  subtitle: 'Куда идёт трафик: страны, сайты, VPN или напрямую',
+                  onTap: () => _open(context, NetworkPage(app: app)),
+                ),
+              if (app.shows('connections') || app.shows('log'))
+                Row2(
+                  'Для продвинутых',
+                  icon: Lu.listTree,
+                  subtitle: 'Соединения, правила, DNS, журнал',
+                  onTap: () => _open(context, AdvancedPage(app: app)),
+                ),
             ],
-            if (app.shows('log'))
-              Row2(
-                'Журнал',
-                icon: Lu.scrollText,
-                onTap: app.logPath == null ? null : () => _open(context, LogPage(path: app.logPath!)),
-              ),
-          ],
-        ),
+          ),
+        ],
         const SectionLabel('Приложение'),
         Group(
           children: [

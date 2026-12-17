@@ -442,10 +442,66 @@ class CoreApi {
   }
 
   /// Активные соединения.
-  Future<List<Conn>> connections() async {
+  Future<List<Conn>> connections() async => (await snapshot()).conns;
+
+  /// Активные соединения и счётчики ядра с его запуска.
+  Future<({List<Conn> conns, int down, int up})> snapshot() async {
     final r = await _get(_u('/connections'), headers: _h).timeout(const Duration(seconds: 3));
     final m = jsonDecode(utf8.decode(r.bodyBytes)) as Map;
-    return [for (final c in (m['connections'] as List? ?? const [])) Conn.fromJson(c as Map)];
+    return (
+      conns: [for (final c in (m['connections'] as List? ?? const [])) Conn.fromJson(c as Map)],
+      down: (m['downloadTotal'] as num?)?.toInt() ?? 0,
+      up: (m['uploadTotal'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  /// Адреса IPv4 домена по DNS ядра (тот же ответ, что получит соединение).
+  Future<List<String>> resolve(String name) async {
+    final r = await _get(
+      _u('/dns/query?name=${Uri.encodeQueryComponent(name)}&type=A'),
+      headers: _h,
+    ).timeout(const Duration(seconds: 6));
+    if (r.statusCode != 200) return const [];
+    final m = jsonDecode(utf8.decode(r.bodyBytes)) as Map;
+    return [
+      for (final a in (m['Answer'] as List? ?? const []))
+        if (a is Map && a['type'] == 1 && a['data'] is String) a['data'] as String,
+    ];
+  }
+
+  /// Куда пошло бы соединение с адресом: правило и цепочка (правка ядра 0002).
+  /// null — ядро без этой правки или ошибка.
+  Future<RuleMatch?> matchRule(String host, {int port = 443}) async {
+    final r = await _get(
+      _u('/rules/match?host=${Uri.encodeQueryComponent(host)}&port=$port'),
+      headers: _h,
+    ).timeout(const Duration(seconds: 8));
+    if (r.statusCode != 200) return null;
+    final m = jsonDecode(utf8.decode(r.bodyBytes));
+    return m is Map && m['proxy'] is String ? RuleMatch.fromJson(m) : null;
+  }
+
+  /// Правила конфига по порядку.
+  Future<List<CoreRule>> rules() async {
+    final r = await _get(_u('/rules'), headers: _h).timeout(const Duration(seconds: 5));
+    final m = jsonDecode(utf8.decode(r.bodyBytes)) as Map;
+    return [for (final x in (m['rules'] as List? ?? const [])) CoreRule.fromJson(x as Map)];
+  }
+
+  /// Наборы правил (rule-providers).
+  Future<List<RuleSet>> ruleSets() async {
+    final r = await _get(_u('/providers/rules'), headers: _h).timeout(const Duration(seconds: 5));
+    final m = jsonDecode(utf8.decode(r.bodyBytes)) as Map;
+    final p = (m['providers'] as Map?) ?? const {};
+    return [for (final v in p.values) RuleSet.fromJson(v as Map)]..sort((a, b) => a.name.compareTo(b.name));
+  }
+
+  Future<bool> updateRuleSet(String name) async {
+    final r = await _put(
+      _u('/providers/rules/${Uri.encodeComponent(name)}'),
+      headers: _h,
+    ).timeout(const Duration(seconds: 60));
+    return r.statusCode == 204 || r.statusCode == 200;
   }
 
   Future<void> closeConnection(String id) => _delete(_u('/connections/${Uri.encodeComponent(id)}'), headers: _h);
@@ -462,6 +518,57 @@ class CoreApi {
     ).timeout(Duration(milliseconds: timeoutMs + 2000));
     return r.statusCode == 200 ? (jsonDecode(r.body) as Map)['delay'] as int? : null;
   }
+}
+
+/// Ответ /rules/match.
+class RuleMatch {
+  RuleMatch({required this.rule, required this.payload, required this.proxy, required this.chains, this.ip});
+  final String rule, payload, proxy;
+
+  /// От цели правила до конечного выхода.
+  final List<String> chains;
+  final String? ip;
+  String get exit => chains.isEmpty ? proxy : chains.last;
+
+  factory RuleMatch.fromJson(Map j) => RuleMatch(
+    rule: '${j['rule'] ?? ''}',
+    payload: '${j['payload'] ?? ''}',
+    proxy: '${j['proxy'] ?? ''}',
+    chains: [for (final c in (j['chains'] as List? ?? const [])) '$c'],
+    ip: j['ip'] as String?,
+  );
+}
+
+/// Правило из /rules.
+class CoreRule {
+  CoreRule({required this.index, required this.type, required this.payload, required this.proxy, this.hits = 0});
+  final int index;
+  final String type, payload, proxy;
+  final int hits;
+
+  factory CoreRule.fromJson(Map j) => CoreRule(
+    index: (j['index'] as num?)?.toInt() ?? 0,
+    type: '${j['type'] ?? ''}',
+    payload: '${j['payload'] ?? ''}',
+    proxy: '${j['proxy'] ?? ''}',
+    hits: ((j['extra'] as Map?)?['hitCount'] as num?)?.toInt() ?? 0,
+  );
+}
+
+/// Набор правил из /providers/rules.
+class RuleSet {
+  RuleSet({required this.name, required this.behavior, required this.count, this.updated, this.vehicle = ''});
+  final String name, behavior, vehicle;
+  final int count;
+  final DateTime? updated;
+
+  factory RuleSet.fromJson(Map j) => RuleSet(
+    name: '${j['name'] ?? ''}',
+    behavior: '${j['behavior'] ?? ''}',
+    vehicle: '${j['vehicleType'] ?? ''}',
+    count: (j['ruleCount'] as num?)?.toInt() ?? 0,
+    updated: DateTime.tryParse('${j['updatedAt'] ?? ''}'),
+  );
 }
 
 /// Соединение из /connections.
