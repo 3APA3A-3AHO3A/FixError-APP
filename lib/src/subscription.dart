@@ -4,15 +4,19 @@ import 'package:http/http.dart' as http;
 import 'package:yaml/yaml.dart';
 
 import 'policy.dart';
+import 'update.dart' show appBuild;
 
 /// Версия ядра, которую приложение называет провайдеру в User-Agent.
 const coreVersion = '1.19.35';
 const appVersion = String.fromEnvironment('FX_VERSION', defaultValue: '0.1.0');
 
-/// User-Agent подписки. Начинается с `mihomo/`: стандартные правила ответа
-/// панелей (Remnawave и др.) ищут имя ядра в начале строки и отдают шаблон
-/// mihomo. Имя приложения идёт следом, чтобы провайдер мог узнать клиент.
-String userAgent(String os) => 'mihomo/$coreVersion FixError/$appVersion ($os)';
+/// User-Agent подписки: `FixError/0.1.0 (Android; build 127) mihomo/1.19.35`.
+/// Своё имя первым — так приложение видно в панели и админках. Ядро в конце:
+/// правила панелей, которые ищут `mihomo` в строке, по-прежнему отдают
+/// шаблон mihomo; если панель всё же вернула base64, приложение само берёт
+/// адрес `…/mihomo` (см. [mihomoPathUrl]).
+String userAgent(String os) =>
+    'FixError/$appVersion ($os${appBuild > 0 ? '; build $appBuild' : ''}) mihomo/$coreVersion';
 
 /// Сведения о подписке из заголовков ответа (Remnawave и другие панели).
 class SubscriptionInfo {
@@ -134,6 +138,8 @@ class Subscription {
 /// ссылками), пробует адрес с `/mihomo` на конце: так Remnawave отдаёт
 /// шаблон mihomo независимо от правил ответа, если это не отключено.
 Future<Subscription> fetchSubscription(Uri url, {required String hwid, required String os, http.Client? client}) async {
+  // В запросе HWID, а в ссылке ключ доступа: по открытому http не отправляем.
+  if (url.scheme != 'https') throw SubscriptionException('нужна ссылка https://');
   final first = await _fetch(url, hwid: hwid, os: os, client: client);
   if (looksLikeMihomo(first.body)) return first;
   final alt = mihomoPathUrl(url);
@@ -164,6 +170,9 @@ bool looksLikeMihomo(String body) {
   }
 }
 
+/// Больше этого подписка не бывает (обычная — десятки КБ); защищает память.
+const maxSubscriptionBytes = 16 << 20;
+
 /// Заголовки запроса подписки: так же их шлёт и фоновая проверка.
 Map<String, String> requestHeaders({required String hwid, required String os}) => {
   'User-Agent': userAgent(os),
@@ -185,6 +194,7 @@ Future<Subscription> _fetch(Uri url, {required String hwid, required String os, 
     if (r.statusCode != 200) {
       throw SubscriptionException('провайдер ответил ${r.statusCode}');
     }
+    if (r.bodyBytes.length > maxSubscriptionBytes) throw SubscriptionException('подписка слишком большая');
     return Subscription(utf8.decode(r.bodyBytes), SubscriptionInfo.fromHeaders(r.headers));
   } finally {
     if (client == null) c.close();
