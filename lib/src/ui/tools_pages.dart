@@ -149,7 +149,7 @@ class RouteText extends StatelessWidget {
   }
 }
 
-mixin _Tracked<T extends StatefulWidget> on State<T> {
+mixin Tracked<T extends StatefulWidget> on State<T> {
   AppController get trackedApp;
   StreamSubscription<void>? _sub;
   ConnTracker get tracker => trackedApp.conns;
@@ -181,7 +181,7 @@ class ConnectionsPage extends StatefulWidget {
   State<ConnectionsPage> createState() => _ConnectionsPageState();
 }
 
-class _ConnectionsPageState extends State<ConnectionsPage> with _Tracked {
+class _ConnectionsPageState extends State<ConnectionsPage> with Tracked {
   @override
   AppController get trackedApp => widget.app;
   String _q = '';
@@ -359,7 +359,7 @@ class DnsPage extends StatefulWidget {
   State<DnsPage> createState() => _DnsPageState();
 }
 
-class _DnsPageState extends State<DnsPage> with _Tracked {
+class _DnsPageState extends State<DnsPage> with Tracked {
   @override
   AppController get trackedApp => widget.app;
   String _q = '';

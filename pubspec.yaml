@@ -69,6 +69,7 @@ flutter:
     - assets/fonts/Lucide-LICENSE.txt
     - assets/flags/
     - assets/brand/
+    - assets/map/world.json
     - assets/certs/cacert.pem
 
   fonts:

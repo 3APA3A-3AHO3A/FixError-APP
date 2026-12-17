@@ -118,7 +118,17 @@ class ProviderPolicy {
     'lan',
     'ping-url',
   };
-  static const hideKeys = {'servers', 'profiles', 'split', 'connections', 'log', 'subscription', 'update', 'news'};
+  static const hideKeys = {
+    'servers',
+    'profiles',
+    'split',
+    'network',
+    'connections',
+    'log',
+    'subscription',
+    'update',
+    'news',
+  };
   static const splitModes = {'all', 'exclude', 'only'};
   static const announceColors = {'info', 'success', 'warning', 'danger'};
 
