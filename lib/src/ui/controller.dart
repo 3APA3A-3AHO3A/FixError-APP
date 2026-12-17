@@ -937,7 +937,7 @@ class AppController extends ChangeNotifier {
     final v = u.queryParameters['url'];
     if (v == null || v.isEmpty) return null;
     final target = Uri.tryParse(v);
-    if (target == null || !target.isScheme('https')) return null;
+    if (target == null || !subscriptionSchemeOk(target)) return null;
     return target.toString();
   }
 
@@ -1122,7 +1122,7 @@ class AppController extends ChangeNotifier {
   Future<bool> addProfile(String url) async {
     final l = local;
     final u = Uri.tryParse(url.trim());
-    if (l == null || u == null || !u.isScheme('https') || u.host.isEmpty) {
+    if (l == null || u == null || !subscriptionSchemeOk(u) || u.host.isEmpty) {
       _fail('Это не похоже на ссылку подписки');
       return false;
     }

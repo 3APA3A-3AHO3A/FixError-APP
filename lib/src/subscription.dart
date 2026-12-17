@@ -139,7 +139,7 @@ class Subscription {
 /// шаблон mihomo независимо от правил ответа, если это не отключено.
 Future<Subscription> fetchSubscription(Uri url, {required String hwid, required String os, http.Client? client}) async {
   // В запросе HWID, а в ссылке ключ доступа: по открытому http не отправляем.
-  if (url.scheme != 'https') throw SubscriptionException('нужна ссылка https://');
+  if (!subscriptionSchemeOk(url)) throw SubscriptionException('нужна ссылка https://');
   final first = await _fetch(url, hwid: hwid, os: os, client: client);
   if (looksLikeMihomo(first.body)) return first;
   final alt = mihomoPathUrl(url);
@@ -169,6 +169,11 @@ bool looksLikeMihomo(String body) {
     return false;
   }
 }
+
+/// http:// разрешён только в тестовой сборке CI (локальный сервер подписки на эмуляторе).
+const allowHttpForTests = bool.fromEnvironment('FX_ALLOW_HTTP');
+
+bool subscriptionSchemeOk(Uri u) => u.isScheme('https') || (allowHttpForTests && u.isScheme('http'));
 
 /// Больше этого подписка не бывает (обычная — десятки КБ); защищает память.
 const maxSubscriptionBytes = 16 << 20;
