@@ -60,9 +60,10 @@ void main() {
     expect(info.announce, 'привет');
   });
 
-  test('User-Agent начинается с mihomo/', () {
-    expect(userAgent('Android'), startsWith('mihomo/'));
-    expect(userAgent('Android'), contains('FixError/'));
+  test('User-Agent: FixError первым, ядро в конце', () {
+    expect(userAgent('Android'), startsWith('FixError/'));
+    expect(userAgent('Android'), contains('(Android'));
+    expect(userAgent('Android'), contains(' mihomo/'));
   });
 
   test('адрес /mihomo', () {
@@ -81,7 +82,26 @@ void main() {
     final sub = await fetchSubscription(Uri.parse('https://sub.example/abc'), hwid: 'h', os: 'Android', client: client);
     expect(looksLikeMihomo(sub.body), isTrue);
     expect(seen.length, 2);
-    expect(seen.first, startsWith('/abc mihomo/'));
+    expect(seen.first, startsWith('/abc FixError/'));
+  });
+
+  test('подписка только по https и не больше лимита', () async {
+    var calls = 0;
+    final ok = MockClient((req) async {
+      calls++;
+      return http.Response.bytes(utf8.encode(_sub), 200);
+    });
+    await expectLater(
+      fetchSubscription(Uri.parse('http://sub.example/abc'), hwid: 'h', os: 'Android', client: ok),
+      throwsA(isA<SubscriptionException>()),
+    );
+    expect(calls, 0);
+    final big = MockClient((req) async => http.Response.bytes(List.filled(maxSubscriptionBytes + 1, 0x61), 200));
+    await expectLater(
+      fetchSubscription(Uri.parse('https://sub.example/abc'), hwid: 'h', os: 'Android', client: big),
+      throwsA(isA<SubscriptionException>()),
+    );
+    expect(AppController.subscriptionFromLink('fixerror://install-config?url=http%3A%2F%2Fsub.example%2Fa'), isNull);
   });
 
   test('ссылки импорта подписки', () {

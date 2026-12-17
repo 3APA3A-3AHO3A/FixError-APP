@@ -56,8 +56,9 @@ jobs:
         run: tool/fetch-core.sh
       - name: Ключ подписи
         # Секрет есть только в этом репозитории; без него сборка подписывается отладочным ключом.
+        # Ключ подписи не попадает в сборки пулл-реквестов: код из PR не должен им подписываться.
         env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_B64: ${{ github.event_name != 'pull_request' && secrets.ANDROID_KEYSTORE_B64 || '' }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
             printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/fixerror.jks"
@@ -70,9 +71,9 @@ jobs:
         # Отдельный APK под каждую архитектуру: каждый втрое меньше общего.
         # Номер сборки растёт с каждым запуском, чтобы обновление ставилось поверх.
         env:
-          FX_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          FX_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          FX_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          FX_KEYSTORE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          FX_KEY_ALIAS: ${{ github.event_name != 'pull_request' && secrets.ANDROID_KEY_ALIAS || '' }}
+          FX_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.ANDROID_KEY_PASSWORD || '' }}
         # FX_BUILD и FX_CHANNEL нужны приложению, чтобы искать обновления в своём канале.
         run: |
           set -euo pipefail
@@ -203,7 +204,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
-            flutter drive --driver=test_driver/integration_test.dart --target=integration_test/app_test.dart -d emulator-5554 --no-pub || (adb logcat -d -t 400 > build/logcat.txt; exit 1)
+            flutter drive --driver=test_driver/integration_test.dart --target=integration_test/app_test.dart -d emulator-5554 --no-pub --dart-define=FX_ALLOW_HTTP=true || (adb logcat -d -t 400 > build/logcat.txt; exit 1)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

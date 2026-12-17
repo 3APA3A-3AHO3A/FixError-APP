@@ -768,7 +768,10 @@ class AppController extends ChangeNotifier {
     if (url == null) {
       NewsState(l.home).saveFeed(p.id, const []);
     } else {
-      final items = await fetchNews(url, requestHeaders(hwid: l.hwid, os: 'Android'));
+      // HWID — только своему провайдеру: лента на чужом хосте его не получает.
+      final headers = requestHeaders(hwid: l.hwid, os: 'Android');
+      if (Uri.tryParse(url)?.host != Uri.tryParse(p.url)?.host) headers.remove('x-hwid');
+      final items = await fetchNews(url, headers);
       NewsState(l.home).saveFeed(p.id, items);
     }
     if (p.id == l.activeId) _loadFeed();
@@ -889,6 +892,7 @@ class AppController extends ChangeNotifier {
     if (running) {
       if (!wasRunning) {
         conns.startSession(since);
+        _runningAt = DateTime.now();
         proxies = const {};
         // Старые пинги остаются на экране, пока не придут новые замеры.
         unawaited(
@@ -933,7 +937,7 @@ class AppController extends ChangeNotifier {
     final v = u.queryParameters['url'];
     if (v == null || v.isEmpty) return null;
     final target = Uri.tryParse(v);
-    if (target == null || !(target.isScheme('https') || target.isScheme('http'))) return null;
+    if (target == null || !subscriptionSchemeOk(target)) return null;
     return target.toString();
   }
 
@@ -1118,7 +1122,7 @@ class AppController extends ChangeNotifier {
   Future<bool> addProfile(String url) async {
     final l = local;
     final u = Uri.tryParse(url.trim());
-    if (l == null || u == null || !(u.isScheme('https') || u.isScheme('http')) || u.host.isEmpty) {
+    if (l == null || u == null || !subscriptionSchemeOk(u) || u.host.isEmpty) {
       _fail('Это не похоже на ссылку подписки');
       return false;
     }
@@ -1424,13 +1428,23 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  DateTime? _runningAt;
+
   Future<int?> _measure(String name) async {
     if (running) {
-      try {
-        final d = await api!.delay(name);
-        return d == null || d <= 0 ? null : d;
-      } on Exception {
-        return null;
+      // Сразу после подключения ядро ещё разрешает адреса серверов и первый
+      // замер теряется (на главной оставался «–»): в первые 20 секунд повторяем.
+      for (var attempt = 0; ; attempt++) {
+        int? d;
+        try {
+          d = await api!.delay(name);
+        } on Exception {
+          d = null;
+        }
+        if (d != null && d > 0) return d;
+        final fresh = _runningAt != null && DateTime.now().difference(_runningAt!) < const Duration(seconds: 20);
+        if (attempt >= 1 || !fresh || !running) return null;
+        await Future<void>.delayed(const Duration(seconds: 2));
       }
     }
     // Без VPN — тем же замером через отдельное ядро без TUN (так делают и
