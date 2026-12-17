@@ -1260,7 +1260,14 @@ class AppController extends ChangeNotifier {
         }
         l.activeId = l.addProfile(u.toString());
       }
-      await _fetch(l.active!, apply: true);
+      try {
+        await _fetch(l.active!, apply: true);
+      } on Exception catch (e) {
+        // Провайдер недоступен, но подписка уже скачивалась — подключаемся по
+        // сохранённой копии, как другие клиенты, а не отказываем совсем.
+        if (!await _applySaved(l.active!)) rethrow;
+        _fail('Подписка не обновилась (${netReason(e)}), подключаюсь по сохранённой');
+      }
       if (!await CoreChannel.prepare()) {
         _fail(
           Platform.isWindows
@@ -1274,11 +1281,27 @@ class AppController extends ChangeNotifier {
       if (Platform.isWindows) DesktopCore.sysProxyPort = winMode == 'proxy' ? l.sysProxyPort : null;
       await CoreChannel.start();
     } on Exception catch (e) {
-      _fail('$e');
+      _fail(e is SubscriptionException ? '$e' : 'Не удалось подключиться: ${netReason(e)}');
     } finally {
       busy = false;
       notifyListeners();
     }
+  }
+
+  /// Собрать config.yaml из сохранённой копии подписки. false — копии нет или она битая.
+  Future<bool> _applySaved(StoredProfile p) async {
+    final l = local!;
+    final f = File(l.profileConfig(p.id));
+    if (!f.existsSync()) return false;
+    try {
+      final config = await _buildAsync(f.readAsStringSync());
+      File('${l.home}/config.yaml').writeAsStringSync(config);
+    } on Object {
+      return false;
+    }
+    _applySplit();
+    _writeNotifyTarget();
+    return true;
   }
 
   Future<void> toggle() async {
