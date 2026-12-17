@@ -87,7 +87,7 @@ class NetStats {
       s
         ..exit = exit
         ..viaVpn = !isDirectExit(exit) && !isBlockExit(exit)
-        ..rule = c.payload.isEmpty ? c.ruleName : c.payload
+        ..rule = c.ruleLabel
         ..path = c.route;
       if (isPublicV4(c.ip)) {
         s.ips.add(c.ip);

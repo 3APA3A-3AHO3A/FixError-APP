@@ -1031,6 +1031,8 @@ class AppController extends ChangeNotifier {
     if (running) {
       await api?.reload(path);
       await loadProxies();
+      // После перезагрузки конфига ядро ставит в группах первый сервер — возвращаем выбор.
+      await _applySelections();
     }
   }
 

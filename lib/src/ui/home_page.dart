@@ -383,6 +383,14 @@ class HomeTab extends StatelessWidget {
           enabled: anim,
           child: ProviderPanel(app: app),
         ),
+        const SizedBox(height: Sp.md),
+        Appear(
+          index: 1,
+          enabled: anim,
+          child: LocationCard(app: app, onTap: onOpenServers),
+        ),
+        // Обновление — под карточкой сервера: она с графиком скорости важнее и
+        // не должна уезжать под кнопку «Отключить» на небольших экранах.
         if (app.appUpdate != null) ...[
           const SizedBox(height: Sp.md),
           Appear(
@@ -390,12 +398,6 @@ class HomeTab extends StatelessWidget {
             child: UpdateCard(app: app),
           ),
         ],
-        const SizedBox(height: Sp.md),
-        Appear(
-          index: 1,
-          enabled: anim,
-          child: LocationCard(app: app, onTap: onOpenServers),
-        ),
         if (news.isNotEmpty) ...[
           SectionLabel(
             unread > 0 ? 'Объявления · $unread ${_newWord(unread)}' : 'Объявления',

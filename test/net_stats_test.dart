@@ -81,4 +81,12 @@ void main() {
       '77.88.44.242',
     );
   });
+
+  test('подпись составного правила без сырого выражения', () {
+    expect(ruleLabelOf('AND', '((RuleSet,cloudflare),(NETWORK,UDP))'), 'cloudflare · UDP');
+    expect(ruleLabelOf('OR', '((DOMAIN,a.com),(DOMAIN,b.com))'), 'a.com или b.com');
+    expect(ruleLabelOf('NOT', '((GEOIP,RU))'), 'не RU');
+    expect(ruleLabelOf('GEOSITE', 'youtube'), 'youtube');
+    expect(ruleLabelOf('Match', ''), 'Match');
+  });
 }

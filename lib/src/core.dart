@@ -604,6 +604,10 @@ class Conn {
   final String ruleName;
   final String payload;
 
+  /// Короткая подпись правила для чипа: условие или имя правила. У составных
+  /// правил (AND/OR/NOT) вместо сырого `((RuleSet,x),(NETWORK,UDP))` — `x · UDP`.
+  String get ruleLabel => ruleLabelOf(ruleName, payload);
+
   /// Домен (без порта) и адрес, куда он разрешился.
   final String domain;
   final String ip;
@@ -724,4 +728,14 @@ int? delayOf(Map<String, ProxyNode> proxies, String name) {
   if (p.lastDelay != null) return p.lastDelay;
   final path = resolvePath(proxies, name);
   return path.isEmpty ? null : proxies[path.last]?.lastDelay;
+}
+
+/// См. [Conn.ruleLabel].
+String ruleLabelOf(String rule, String payload) {
+  if (payload.isEmpty) return rule;
+  if (!payload.startsWith('(')) return payload;
+  final parts = [for (final m in RegExp(r'\(([A-Za-z-]+),([^(),]+)\)').allMatches(payload)) m.group(2)!.trim()];
+  if (parts.isEmpty) return rule;
+  final r = rule.toUpperCase();
+  return '${r == 'NOT' ? 'не ' : ''}${parts.join(r == 'OR' ? ' или ' : ' · ')}';
 }

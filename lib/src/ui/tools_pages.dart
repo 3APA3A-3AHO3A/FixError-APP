@@ -279,10 +279,7 @@ class _ConnCard extends StatelessWidget {
                 Row(
                   children: [
                     // Служебные соединения ядра (DNS и т. п.) идут без правила — пустой чип не рисуем.
-                    if ((c.payload.isEmpty ? c.ruleName : c.payload).isNotEmpty) ...[
-                      Flexible(child: Badge2(c.payload.isEmpty ? c.ruleName : c.payload)),
-                      const SizedBox(width: Sp.sm),
-                    ],
+                    if (c.ruleLabel.isNotEmpty) ...[Flexible(child: Badge2(c.ruleLabel)), const SizedBox(width: Sp.sm)],
                     Flexible(flex: 2, child: RouteText(c.route)),
                   ],
                 ),
