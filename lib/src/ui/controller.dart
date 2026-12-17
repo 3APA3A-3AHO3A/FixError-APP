@@ -252,15 +252,28 @@ class AppController extends ChangeNotifier {
 
   /// Скачать APK своей архитектуры и открыть системный установщик.
   Future<void> installAppUpdate() async {
-    final u = appUpdate;
+    var u = appUpdate;
     final l = local;
     if (u == null || l == null || updateProgress != null) return;
-    final apk = u.pick(_abis);
-    if (apk == null) return;
-    final f = File('${l.home}/update/FixError-${u.build}.$_updExt');
     updateNote = null;
     updateProgress = 0;
     notifyListeners();
+    // Тестовая сборка перезаливается под тем же именем файла: сведения,
+    // полученные часы назад, могут описывать уже заменённый файл (другая
+    // контрольная сумма). Перед скачиванием перечитываем update.json.
+    try {
+      final fresh = await fetchUpdate(appChannel);
+      if (fresh != null && fresh.build > appBuild && fresh.pick(_abis) != null) u = appUpdate = fresh;
+    } on Object {
+      // нет связи — пробуем по прежним сведениям
+    }
+    final apk = u!.pick(_abis);
+    if (apk == null) {
+      updateProgress = null;
+      notifyListeners();
+      return;
+    }
+    final f = File('${l.home}/update/FixError-${u.build}.$_updExt');
     try {
       if (!f.existsSync()) {
         var shown = 0.0;
