@@ -44,6 +44,8 @@ VPN-клиент для подписок Remnawave на ядре Prizrak-Core. �
 
 Код приложения закрыт, все права защищены ([LICENSE](LICENSE)). Ядро распространяется отдельно под GPL-3.0, исходники в [FixError-core](https://github.com/3APA3A-3AHO3A/FixError-core).
 
+Карта на странице «Сеть»: контуры стран — [Natural Earth](https://www.naturalearthdata.com) (общественное достояние), страны по IP — IP Geolocation by [DB-IP](https://db-ip.com) (CC BY 4.0), база скачивается с ветки `geoip` в FixError-releases.
+
 <details>
 <summary>Сборка</summary>
 
