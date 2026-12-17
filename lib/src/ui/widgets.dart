@@ -733,6 +733,8 @@ class PingBadge extends StatelessWidget {
         const SizedBox(width: 6),
         AnimatedSwitcher(
           duration: Dur.fast,
+          // Только новое значение: старое и новое числа не рисуются одно поверх другого.
+          layoutBuilder: (current, previous) => current ?? const SizedBox.shrink(),
           transitionBuilder: (child, a) => FadeTransition(
             opacity: a,
             child: SlideTransition(
