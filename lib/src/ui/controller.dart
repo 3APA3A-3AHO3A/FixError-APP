@@ -339,6 +339,19 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Объявление провайдера свёрнуто: запоминаем, какой текст свернули,
+  /// новое объявление снова показывается целиком.
+  bool announceFolded(String text) => _pref<String>('announceFolded') == _announceKey(text);
+  void toggleAnnounce(String text) => _setPref('announceFolded', announceFolded(text) ? null : _announceKey(text));
+  static String _announceKey(String t) {
+    // FNV-1a: стабилен между запусками (String.hashCode — нет).
+    var h = 0x811c9dc5;
+    for (final u in t.codeUnits) {
+      h = ((h ^ u) * 0x01000193) & 0xffffffff;
+    }
+    return '${t.length}:$h';
+  }
+
   /// system, light, dark.
   String get themeMode => _pref<String>('theme') ?? 'dark';
   void setThemeMode(String v) => _setPref('theme', v);

@@ -383,13 +383,6 @@ class HomeTab extends StatelessWidget {
           enabled: anim,
           child: ProviderPanel(app: app),
         ),
-        if (app.renewAlert != null) ...[
-          const SizedBox(height: Sp.md),
-          Appear(
-            enabled: anim,
-            child: RenewCard(app: app),
-          ),
-        ],
         if (app.appUpdate != null) ...[
           const SizedBox(height: Sp.md),
           Appear(
@@ -668,6 +661,7 @@ class ProviderPanel extends StatelessWidget {
                 ),
             ],
           ),
+          if (app.renewAlert != null) ...[const SizedBox(height: Sp.md), _RenewStrip(app: app)],
           const SizedBox(height: Sp.lg),
           Bar(value: total > 0 ? share : 0, color: share > 0.9 ? c.bad : c.accent),
           const SizedBox(height: Sp.sm),
@@ -691,7 +685,14 @@ class ProviderPanel extends StatelessWidget {
           ),
           if (announce != null && announce.isNotEmpty) ...[
             const SizedBox(height: Sp.lg),
-            _Announce(text: announce, level: p.announceColor, button: p.announceButtonText, url: p.announceButtonUrl),
+            _Announce(
+              text: announce,
+              level: p.announceColor,
+              button: p.announceButtonText,
+              url: p.announceButtonUrl,
+              collapsed: announce.length > 60 ? app.announceFolded(announce) : null,
+              onToggle: () => app.toggleAnnounce(announce),
+            ),
           ],
           if (chips.isNotEmpty) ...[
             const SizedBox(height: Sp.md),
@@ -736,7 +737,11 @@ class _ProfileSwitch extends StatelessWidget {
 
 /// Постоянное объявление провайдера (announce) или описание.
 class _Announce extends StatelessWidget {
-  const _Announce({required this.text, this.level, this.button, this.url});
+  const _Announce({required this.text, this.level, this.button, this.url, this.collapsed, this.onToggle});
+
+  /// null — короткий текст, не сворачивается.
+  final bool? collapsed;
+  final VoidCallback? onToggle;
   final String text;
   final String? level;
   final String? button;
@@ -752,7 +757,8 @@ class _Announce extends StatelessWidget {
       _ => (c.muted, Lu.megaphone),
     };
     final plain = level == null || level == 'info';
-    return Container(
+    final folded = collapsed ?? false;
+    final box = Container(
       width: double.infinity,
       padding: const EdgeInsets.all(Sp.md),
       decoration: BoxDecoration(
@@ -771,8 +777,13 @@ class _Announce extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(text, style: Tx.para.copyWith(color: c.text, height: 1.4)),
-                if (url != null) ...[
+                Text(
+                  text,
+                  maxLines: folded ? 1 : null,
+                  overflow: folded ? TextOverflow.ellipsis : null,
+                  style: Tx.para.copyWith(color: c.text, height: 1.4),
+                ),
+                if (url != null && !folded) ...[
                   const SizedBox(height: Sp.sm),
                   GestureDetector(
                     onTap: () => openUrl(url!),
@@ -792,6 +803,50 @@ class _Announce extends StatelessWidget {
               ],
             ),
           ),
+          if (collapsed != null) ...[
+            const SizedBox(width: Sp.sm),
+            Icon(folded ? Lu.chevronDown : Lu.chevronUp, size: 18, color: c.muted),
+          ],
+        ],
+      ),
+    );
+    if (collapsed == null) return box;
+    return Semantics(
+      button: true,
+      label: folded ? 'Развернуть объявление' : 'Свернуть объявление',
+      child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onToggle, child: box),
+    );
+  }
+}
+
+/// Подписка или трафик скоро закончатся: полоса с кнопкой оплаты под названием сервиса.
+class _RenewStrip extends StatelessWidget {
+  const _RenewStrip({required this.app});
+  final AppController app;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.fx;
+    final a = app.renewAlert!;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(Sp.md, Sp.sm, Sp.sm, Sp.sm),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(c.accent.withValues(alpha: 0.12), c.raised),
+        borderRadius: BorderRadius.circular(Rad.tile),
+      ),
+      child: Row(
+        children: [
+          Icon(a.traffic ? Lu.activity : Lu.clock, size: 18, color: c.accent),
+          const SizedBox(width: Sp.sm),
+          Expanded(
+            child: Text(
+              a.text.replaceAll(RegExp(r'\.$'), ''),
+              maxLines: 2,
+              style: Tx.sub.copyWith(color: c.text, fontWeight: FontWeight.w600),
+            ),
+          ),
+          const SizedBox(width: Sp.sm),
+          Btn(a.button, kind: BtnKind.primary, height: 36, onTap: () => openUrl(a.url)),
         ],
       ),
     );
@@ -1306,43 +1361,6 @@ class _OnboardingPageState extends State<OnboardingPage> {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// Окно «скоро закончится»: срок подписки или трафик. Пороги задаёт провайдер.
-class RenewCard extends StatelessWidget {
-  const RenewCard({super.key, required this.app});
-  final AppController app;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.fx;
-    final a = app.renewAlert;
-    if (a == null) return const SizedBox.shrink();
-    return FxCard(
-      padding: const EdgeInsets.all(Sp.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(a.traffic ? Lu.activity : Lu.clock, size: 20, color: c.accent),
-              const SizedBox(width: Sp.sm),
-              Expanded(
-                child: Text(
-                  a.title,
-                  style: Tx.body.copyWith(color: c.text, fontWeight: FontWeight.w600),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: Sp.xs),
-          Text(a.text, style: Tx.sub.copyWith(color: c.muted)),
-          const SizedBox(height: Sp.md),
-          Btn(a.button, icon: Lu.wallet, kind: BtnKind.primary, expand: true, onTap: () => openUrl(a.url)),
-        ],
       ),
     );
   }
