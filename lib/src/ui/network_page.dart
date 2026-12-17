@@ -1181,6 +1181,7 @@ class _RuleRow extends StatelessWidget {
                   style: Tx.sub.copyWith(color: c.muted, fontSize: 12.5),
                 ),
               ),
+              const SizedBox(width: Sp.sm),
               Text('${(pct * 100).round()} % · $conns соед.', style: Tx.sub.copyWith(color: c.faint, fontSize: 12)),
             ],
           ),
