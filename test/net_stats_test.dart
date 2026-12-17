@@ -2,7 +2,15 @@ import 'package:fixerror/src/core.dart';
 import 'package:fixerror/src/net_stats.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Conn _c(String id, String domain, int up, int down, List<String> chains, {String ip = '93.184.216.34'}) => Conn(
+Conn _c(
+  String id,
+  String domain,
+  int up,
+  int down,
+  List<String> chains, {
+  String ip = '93.184.216.34',
+  String remote = '',
+}) => Conn(
   id: id,
   host: domain,
   network: 'tcp',
@@ -14,6 +22,7 @@ Conn _c(String id, String domain, int up, int down, List<String> chains, {String
   start: DateTime(2026),
   domain: domain,
   ip: ip,
+  remote: remote,
 );
 
 void main() {
@@ -54,5 +63,22 @@ void main() {
     final cs = s.countries();
     expect(cs.map((c) => c.code), ['de', 'ru']);
     expect(cs.first.vpnBytes, 330);
+  });
+
+  test('прямое соединение с fake-ip берёт адрес из remoteDestination', () {
+    final s = NetStats()..reset(DateTime(2026));
+    s.ingest([
+      _c('1', 'ya.ru', 1, 10, ['DIRECT'], ip: '198.18.0.7', remote: '77.88.44.242'),
+      _c('2', 'x.com', 1, 10, ['🇩🇪 Германия 1'], ip: '198.18.0.8', remote: '203.0.113.9'),
+    ]);
+    expect(s.sites['ya.ru']!.ips, {'77.88.44.242'});
+    expect(s.sites['x.com']!.ips, isEmpty);
+    expect(
+      Conn.fromJson({
+        'id': '1',
+        'metadata': {'remoteDestination': '77.88.44.242:443'},
+      }).remote,
+      '77.88.44.242',
+    );
   });
 }

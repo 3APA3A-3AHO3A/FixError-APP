@@ -204,6 +204,7 @@ class _ConnectionsPageState extends State<ConnectionsPage> with Tracked {
               .toList();
     return SubPage(
       title: 'Соединения',
+      back: 'Назад',
       actions: [
         if (!_recent && tracker.active.isNotEmpty)
           CircleBtn(icon: Lu.x, tooltip: 'Закрыть все', onTap: tracker.closeAll),
@@ -372,6 +373,7 @@ class _DnsPageState extends State<DnsPage> with Tracked {
       ..sort((a, b) => b.last.compareTo(a.last));
     return SubPage(
       title: 'DNS-запросы',
+      back: 'Назад',
       actions: [if (tracker.dns.isNotEmpty) CircleBtn(icon: Lu.trash2, tooltip: 'Очистить', onTap: tracker.clear)],
       children: [
         SearchField(hint: 'Домен или адрес', onChanged: (v) => setState(() => _q = v.trim())),
@@ -486,6 +488,7 @@ class _LogPageState extends State<LogPage> {
     final c = context.fx;
     return SubPage(
       title: 'Журнал',
+      back: 'Назад',
       actions: [
         CircleBtn(
           icon: Lu.copy,

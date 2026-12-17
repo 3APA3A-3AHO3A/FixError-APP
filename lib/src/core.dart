@@ -587,8 +587,18 @@ class Conn {
     this.payload = '',
     this.domain = '',
     this.ip = '',
+    this.remote = '',
     this.dnsMode = '',
   });
+
+  /// Адрес, куда ядро реально подключилось: у прямых соединений — сам сайт
+  /// (при fake-ip destinationIP ненастоящий), у соединений через VPN — сервер.
+  final String remote;
+
+  static String _bareIp(String s) {
+    final i = s.lastIndexOf(':');
+    return i > 0 && s.indexOf(':') == i ? s.substring(0, i) : s;
+  }
 
   /// Правило без условия (DOMAIN-SUFFIX, GEOSITE, MATCH …) и само условие.
   final String ruleName;
@@ -638,6 +648,7 @@ class Conn {
       payload: rp,
       domain: host,
       ip: '${m['destinationIP'] ?? ''}',
+      remote: _bareIp('${m['remoteDestination'] ?? ''}'),
       dnsMode: '${m['dnsMode'] ?? ''}',
     );
   }
